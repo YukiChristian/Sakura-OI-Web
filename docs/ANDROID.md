@@ -265,6 +265,13 @@ Opcional y desactivado por defecto. Tiene pantalla propia (`WakeWordSettingsActi
 - **Etiquetas:** la etiqueta es un calendario (`seccion_id` = `cal-<id del calendario>`); crear una etiqueta crea el calendario con `POST /api/v1/calendars/create`, por eso necesita conexión.
 - **Recordatorios:** `AgendaAlarms` programa los avisos de tareas y eventos de los próximos 35 días con alarma exacta (`USE_EXACT_ALARM`, se reprograman al reiniciar el teléfono), con **Completar**, **En 10 min** y **Abrir**. El aviso `calendar.alert` que llega por UnifiedPush se reconoce y no suena dos veces.
 
+- **1.0 Beta 017** (lienzo «AGE 2 de 2», AGE-24 a AGE-29, y PRP-24, 26 y 27):
+  - **«Tu día»** (`tarjetaTuDia`): cuenta como la web (`detalleDia`): hoy, las tareas de Mi día (no las vencidas aún abiertas) y las hechas hoy, más los eventos del día con su círculo de hecho. Comprimida (barra fina) o abierta (`Medidor` de media luna y `Aro` por cada uno de los últimos 7 días); se recuerda cuál.
+  - **Historial en el Mes:** cada día desde la primera tarea creada o completada (`inicioDatos`) lleva su `Aro`; bajo el mes, `filaResumenDia` abre `hojaDia` (hecho, no se hizo, comentario).
+  - **Eventos nuevos sin red:** `AgendaStore.nuevoEvento` guarda una copia con id `tmp-…` y manda `op: crear` con `id_local` en `eventos_cambios`; cuando el servidor responde `eventos_ids_nuevos`, la copia temporal se quita y llega el evento real. Editar o eliminar un evento aún no enviado cambia o quita su `crear`.
+  - **Etiquetas:** editar usa `POST /api/v1/calendars/{id}/update` y eliminar `DELETE /api/v1/calendars/{id}/delete` (con conexión); ocultar del calendario se guarda en el teléfono (`AgendaStore.ocultarCalendario`) y saca sus eventos y tareas de Día, Semana y Mes.
+  - **Selectores:** `calendarioPicker` y `horaPicker` son hojas propias (grafito); `horaEscrita` acomoda lo escrito y redondea a 5 minutos.
+
 ## Batería en segundo plano (1.0 Beta 016)
 
 - `PageSleep`: 10 minutos después de salir de la app, `MainActivity` pausa los temporizadores del WebView (`pauseTimers`) y detiene el servicio de primer plano; si un modelo está respondiendo espera más (revisa el chat). Al volver, `onStart` los reanuda.

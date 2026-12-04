@@ -2,6 +2,22 @@
 
 Cambios de Sakura Hanami Open WebUI (antes Sakura OI Web y SakuraWebApp) por versión. La versión de cada APK está en `app/build.gradle.kts` (`versionName` y `versionCode`).
 
+## 1.0 Beta 017 (versionCode 86) — 3 de diciembre de 2026
+
+Publicado en [GitHub Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/tag/v1.0-Beta-017). Lo nuevo es para la Agenda sin conexión; con conexión la app sigue abriendo la Agenda web, que ya lo tenía.
+
+### Agregado
+- **Tarjeta «Tu día»** arriba de Mi día: «Tu día · N de M», una barra fina y un mensaje según cuántas lleves («¡Pasaste la mitad!»). Al tocarla se abre el medidor de media luna con el porcentaje y un aro por cada uno de los últimos 7 días. Con todo hecho dice **Día completo** en verde.
+- **Historial en el calendario Mes:** cada día desde que existe la Agenda lleva su aro, o una palomita si se completó. Al elegir un día aparece «N de M hechas» con un comentario breve, sin regañar, y al tocarlo se ve qué se hizo y qué no. La lista del día también muestra las tareas completadas ese día.
+- **«Nuevo» con Evento o Tarea:** los eventos también se crean sin red (calendario, todo el día u horas, recordatorio y ubicación) y se envían al volver la conexión. Recuerda el último calendario y la última etiqueta; la tarea nueva nace sin hora.
+- **Menú «···» de cada etiqueta en Todas:** Editar nombre y color, Ocultar o Mostrar en el calendario, y Eliminar (borra su calendario; el predeterminado no se elimina). Editar y Eliminar necesitan conexión.
+
+### Cambiado
+- **Selectores propios de Hanami:** la fecha se elige con Hoy, Mañana, el lunes o el mes; la hora, en formato de 24 h con minutos de 5 en 5, y también se escribe («1532» → 15:30, 12:54 → 12:55). Ya no se abren los selectores de Android.
+- **«Editar» es la primera opción del «···» de una tarea** y el detalle tiene **Cancelar** (la deja como estaba al abrirla) y **Guardar**.
+- **Confirmación de eliminar con el diseño de Hanami:** pregunta clara, una línea de qué pasa y «Eliminar» en rojo.
+- **La semana de tres días empieza en el día elegido** («24 – 26 nov»).
+
 ## 1.0 Beta 016 (versionCode 85) — 24 de noviembre de 2026
 
 Publicado en [GitHub Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/tag/v1.0-Beta-016). Reúne lo probado en las compilaciones personales 1.0 Beta 010c a 016c, que no se publicaron.

@@ -194,11 +194,12 @@ object AgendaStore {
             val actual = row(context, "eventos", id) ?: return
             for (k in campos.keys()) actual.put(k, campos.get(k))
             put(d, "eventos", actual)
+            // an event created here and not sent yet: the change joins its «crear»
             val enCola = d.rawQuery("SELECT campos FROM cola WHERE tipo = 'evento' AND id = ?", arrayOf(id)).use { c ->
                 if (c.moveToFirst()) runCatching { JSONObject(c.getString(0)) }.getOrNull() else null
-            }?.takeIf { it.optString("op") == "editar" } ?: JSONObject().put("op", "editar").put("id", id)
+            }?.takeIf { it.optString("op") == "editar" || it.optString("op") == "crear" } ?: JSONObject().put("op", "editar").put("id", id)
             for (k in campos.keys()) enCola.put(k, campos.get(k))
-            enCola.put("actualizada_ns", ahora * 1_000_000L)
+            if (enCola.optString("op") == "editar") enCola.put("actualizada_ns", ahora * 1_000_000L)
             d.insertWithOnConflict("cola", null, ContentValues().apply {
                 put("tipo", "evento"); put("id", id); put("campos", enCola.toString()); put("actualizada", ahora)
             }, SQLiteDatabase.CONFLICT_REPLACE)
@@ -215,13 +216,62 @@ object AgendaStore {
         d.beginTransaction()
         try {
             d.delete("eventos", "id = ?", arrayOf(id))
-            d.insertWithOnConflict("cola", null, ContentValues().apply {
+            // created here and never sent: it simply goes, the server never knew it
+            if (id.startsWith("tmp-")) d.delete("cola", "tipo = 'evento' AND id = ?", arrayOf(id))
+            else d.insertWithOnConflict("cola", null, ContentValues().apply {
                 put("tipo", "evento"); put("id", id); put("campos", JSONObject().put("op", "borrar").put("id", id).toString())
                 put("actualizada", System.currentTimeMillis())
             }, SQLiteDatabase.CONFLICT_REPLACE)
             d.setTransactionSuccessful()
         } finally {
             d.endTransaction()
+        }
+        changed()
+    }
+
+    /**
+     * AGE-28 · a new event, also offline: shown here at once with a temporary id («tmp-…») and sent as `op: crear`
+     * with `id_local`; the server answers with its real id (`eventos_ids_nuevos`) and the temporary copy goes.
+     * [campos]: calendar_id, title, start_at, end_at (ns), all_day, location, meta.
+     */
+    fun nuevoEvento(context: Context, campos: JSONObject): String {
+        val id = "tmp-" + UUID.randomUUID()
+        val ahora = System.currentTimeMillis()
+        val d = db(context)
+        d.beginTransaction()
+        try {
+            val local = JSONObject(campos.toString()).put("id", id).put("description", "").put("updated_at", ahora * 1_000_000L)
+            put(d, "eventos", local)
+            val op = JSONObject(campos.toString()).put("op", "crear").put("id_local", id)
+            d.insertWithOnConflict("cola", null, ContentValues().apply {
+                put("tipo", "evento"); put("id", id); put("campos", op.toString()); put("actualizada", ahora)
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
+        changed()
+        return id
+    }
+
+    /** AGE-24 · «Ocultar del calendario»: the label's events leave the calendar views (kept on the phone). */
+    fun calendarioOculto(context: Context, calId: String): Boolean =
+        meta(context, "cal_ocultos")?.split(',')?.contains(calId) == true
+
+    fun ocultarCalendario(context: Context, calId: String, si: Boolean) {
+        val ahora = meta(context, "cal_ocultos")?.split(',')?.filter { it.isNotEmpty() }.orEmpty().toMutableSet()
+        if (si) ahora.add(calId) else ahora.remove(calId)
+        setMeta(context, "cal_ocultos", ahora.joinToString(","))
+        changed()
+    }
+
+    /** A calendar renamed, recoloured or deleted on the server (AGE-25): the local list follows at once. */
+    fun cambiarCalendarioLocal(context: Context, calId: String, nombre: String?, color: String?, borrado: Boolean) {
+        val d = db(context)
+        if (borrado) d.delete("calendarios", "id = ?", arrayOf(calId))
+        else row(context, "calendarios", calId)?.let { c ->
+            nombre?.let { c.put("name", it) }; color?.let { c.put("color", it) }
+            put(d, "calendarios", c)
         }
         changed()
     }
@@ -336,6 +386,8 @@ object AgendaStore {
                 d.delete("calendarios", null, null)
                 for (i in 0 until cals.length()) cals.optJSONObject(i)?.let { put(d, "calendarios", it) }
             }
+            // events created here: the server gave them their real id, the temporary copy goes (the real one comes below)
+            r.optJSONObject("eventos_ids_nuevos")?.let { nuevos -> for (k in nuevos.keys()) d.delete("eventos", "id = ?", arrayOf(k)) }
             // an event edited or deleted here and not sent yet keeps the phone's version
             val eventosEnCola = d.rawQuery("SELECT id FROM cola WHERE tipo = 'evento'", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
             r.optJSONArray("eventos")?.let { evs ->

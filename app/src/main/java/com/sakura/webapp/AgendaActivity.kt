@@ -474,6 +474,7 @@ class AgendaActivity : Activity() {
     /** AGE-14 / AGE-23: Vencidas (the oldest first), Hoy (events and tasks by time), Próximos by day, Completadas. */
     private fun pintarMiDia(d: Datos) {
         val hoy = AgendaStore.hoy()
+        tarjetaTuDia(d)?.let { content.addView(it) }
         val vencidas = vencidasDe(d.tareas)
         val idsV = vencidas.map { it.id }.toSet()
         if (vencidas.isNotEmpty()) {
@@ -568,7 +569,7 @@ class AgendaActivity : Activity() {
         for (s in d.secciones) {
             val suyas = abiertas.filter { it.seccionId == s.id }
             val cerrada = s.id in seccionesCerradas
-            content.addView(grupoEtiqueta(s, suyas.size, d, cerrada) { if (!seccionesCerradas.add(s.id)) seccionesCerradas.remove(s.id); render() })
+            content.addView(grupoEtiqueta(s, suyas.size, d, cerrada, { menuEtiqueta(s, d) }) { if (!seccionesCerradas.add(s.id)) seccionesCerradas.remove(s.id); render() })
             if (!cerrada) {
                 if (suyas.isEmpty()) content.addView(ui.text("Sin tareas pendientes.", 13f, ui.muted).apply { setPadding(dp(18), 0, dp(16), dp(8)) })
                 suyas.forEach { content.addView(filaTarea(it, d)) }
@@ -883,10 +884,16 @@ class AgendaActivity : Activity() {
             marginStart = dp(14); marginEnd = dp(14); bottomMargin = dp(10)
         })
 
+        // AGE-24: a label hidden from the calendar takes its events and tasks out of Día, Semana and Mes
+        val ocultos = d.cals.keys.filter { AgendaStore.calendarioOculto(this, it) }.toSet()
+        val dc = if (ocultos.isEmpty()) d else Datos(
+            d.tareas.filter { t -> t.seccionId?.takeIf { it.startsWith("cal-") }?.removePrefix("cal-")?.let { it !in ocultos } ?: true },
+            d.secciones, d.cals, d.eventos.filter { it.calendarId !in ocultos })
         return when (vista) {
-            "dia" -> rejillaHoras(d, listOf(diaElegido))
-            "semana" -> rejillaHoras(d, listOf(-1, 0, 1).map { sumarDias(diaElegido, it) })
-            else -> { pintarMes(d); null }
+            "dia" -> rejillaHoras(dc, listOf(diaElegido))
+            // AGE-02: the three days start on the chosen one («24 – 26 nov»)
+            "semana" -> rejillaHoras(dc, listOf(0, 1, 2).map { sumarDias(diaElegido, it) })
+            else -> { pintarMes(dc); null }
         }
     }
 
@@ -910,8 +917,8 @@ class AgendaActivity : Activity() {
     private fun tituloCalendario(): String = when (vista) {
         "dia" -> AgendaStore.calendarioDe(diaElegido)?.let { SimpleDateFormat("EEEE d 'de' MMMM", es).apply { timeZone = AgendaStore.TZ }.format(it.time).replaceFirstChar { c -> c.uppercase() } } ?: diaElegido
         "semana" -> {
-            val a = AgendaStore.calendarioDe(sumarDias(diaElegido, -1))!!
-            val b = AgendaStore.calendarioDe(sumarDias(diaElegido, 1))!!
+            val a = AgendaStore.calendarioDe(diaElegido)!!
+            val b = AgendaStore.calendarioDe(sumarDias(diaElegido, 2))!!
             val f = SimpleDateFormat("d MMM", es).apply { timeZone = AgendaStore.TZ }
             if (a.get(Calendar.MONTH) == b.get(Calendar.MONTH)) "${a.get(Calendar.DAY_OF_MONTH)} – ${f.format(b.time).replace(".", "")}"
             else "${f.format(a.time).replace(".", "")} – ${f.format(b.time).replace(".", "")}"
@@ -946,6 +953,8 @@ class AgendaActivity : Activity() {
         val primero = (mes.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
         val inicio = (primero.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, -(get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY)) }
         val mesActual = primero.get(Calendar.MONTH)
+        // PRP-26 in the big calendar: each day since the Agenda exists, up to today, with «done/total»
+        val resumenes = diasDe(d, AgendaStore.fechaDe(inicio), hoy).filter { !it.fuera && it.total > 0 }.associateBy { it.f }
         val c = inicio.clone() as Calendar
         do {
             val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -973,14 +982,20 @@ class AgendaActivity : Activity() {
                 val ps = puntos[f].orEmpty()
                 ps.take(3).forEach { (col, lleno) -> fila3.addView(punto(col, lleno)) }
                 celda.addView(fila3, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(8)).apply { topMargin = dp(1) })
+                val res = resumenes[f]
                 celda.contentDescription = fechaLarga(AgendaStore.calendarioDe(f)!!) + (if (esHoy) ", hoy" else "") +
-                    (if (ps.isNotEmpty()) ", ${ps.size} " + (if (ps.size == 1) "cosa" else "cosas") else "") + if (f == diaElegido) ", elegido" else ""
+                    (if (ps.isNotEmpty()) ", ${ps.size} " + (if (ps.size == 1) "cosa" else "cosas") else "") +
+                    (res?.let { ", ${it.n} de ${it.total} hechas" } ?: "") + if (f == diaElegido) ", elegido" else ""
                 celda.setOnClickListener {
                     diaElegido = f
                     if (!delMes) mes = AgendaStore.calendarioDe(f) ?: mes
                     render()
                 }
-                fila.addView(celda, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
+                val marco = FrameLayout(this).apply { addView(celda, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+                if (res != null) marco.addView(Aro(this, res.n.toFloat() / res.total, line, grafito, green, dp(1.6f).toFloat(), res.n == res.total, getDrawable(R.drawable.ic_ag_check_bold)).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(dp(11), dp(11), Gravity.END or Gravity.TOP).apply { topMargin = dp(3); marginEnd = dp(3) })
+                fila.addView(marco, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(2), dp(1), dp(2), dp(1)) })
                 c.add(Calendar.DAY_OF_MONTH, 1)
             }
             tarjeta.addView(fila)
@@ -993,9 +1008,11 @@ class AgendaActivity : Activity() {
         val evs = d.eventos.filter { fechaEv(it) == diaElegido }
         // today, as on the web: also the overdue ones (first) and what is in Mi día, and what was done today
         val ts = d.tareas.filter {
-            it.fecha == diaElegido || (diaElegido == hoy && (AgendaEstilo.estado(it) == Estado.VENCIDA || (it.miDia && !it.completada) ||
-                (it.completada && fechaDeMs(it.json.optLong("completada_en")) == hoy)))
+            it.fecha == diaElegido || (it.completada && diaHecha(it) == diaElegido) ||
+                (diaElegido == hoy && (AgendaEstilo.estado(it) == Estado.VENCIDA || (it.miDia && !it.completada)))
         }.sortedWith(compareBy({ it.completada }, { it.hora ?: "99" }, { it.orden }))
+        // the chosen day's summary (PRP-26): done of total and a short comment; tapping it shows what was done and what not
+        resumenes[diaElegido]?.let { content.addView(filaResumenDia(it)) }
         val n = evs.size + ts.size
         val nombre = AgendaStore.calendarioDe(diaElegido)?.let { SimpleDateFormat("EEEE d", es).apply { timeZone = AgendaStore.TZ }.format(it.time).replaceFirstChar { x -> x.uppercase() } } ?: diaElegido
         content.addView(grupoTexto(nombre + (if (diaElegido == hoy) " · hoy" else ""), n, ui.muted))
@@ -1295,7 +1312,7 @@ class AgendaActivity : Activity() {
     private fun menuTarea(t: AgendaStore.Tarea) {
         val st = AgendaEstilo.estado(t)
         fun cambiar(c: JSONObject) { AgendaStore.cambiarTarea(this, t.id, c); despuesDeCambiar() }
-        val items = mutableListOf<Item?>()
+        val items = mutableListOf<Item?>(Item("Editar", R.drawable.ic_ag_edit) { detalle(t) })
         if (st == Estado.VENCIDA) {
             items.add(Item("Marcar como hecha", R.drawable.ic_ui_check) { AgendaStore.completar(this, t.id, true); despuesDeCambiar() })
             items.add(Item("Pasar a hoy", R.drawable.ic_ag_sun) { cambiar(JSONObject().put("fecha", AgendaStore.hoy()).put("hora", JSONObject.NULL)) })
@@ -1344,12 +1361,9 @@ class AgendaActivity : Activity() {
 
     private fun confirmarBorrarEvento(e: AgendaStore.Evento, despues: () -> Unit) {
         val serie = !e.json.optString("rrule").let { it.isEmpty() || it == "null" }
-        AlertDialog.Builder(this)
-            .setTitle("¿Eliminar «${e.titulo}»?")
-            .setMessage((if (serie) "Este evento se repite: se elimina toda la serie. " else "") + "Se elimina de tu calendario en todos tus dispositivos.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Eliminar") { _, _ -> AgendaStore.borrarEvento(this, e.id); despuesDeCambiar(); despues() }
-            .show()
+        confirmarHanami("¿Eliminar este evento?", (if (serie) "Se repite: se elimina toda la serie. " else "") + "No se puede deshacer.") {
+            AgendaStore.borrarEvento(this, e.id); despuesDeCambiar(); despues()
+        }
     }
 
     /** «Editar evento», on the phone: title, calendar, date, times, reminder and place; saved now, sent with the queue. */
@@ -1455,15 +1469,42 @@ class AgendaActivity : Activity() {
 
     // ── Sheets ──
 
-    /** AGE-06 / AGE-16 · «Agregar una tarea» with Fecha, Recordar, Repetir, Mi día, Importante and Etiqueta. */
-    private fun hojaAgregar() {
+    /**
+     * AGE-04 / AGE-28 · «Nuevo»: the same sheet for an event or a task (Evento | Tarea), with the day already set when
+     * it comes from the calendar. The task is born without a time (with the current one it was born overdue) and the
+     * last calendar or label chosen stays for the next one. An event never goes to the internal «Tareas».
+     */
+    private fun hojaAgregar(modoInicial: String? = null) {
+        var modo = modoInicial ?: if (tab == "calendario" && !cerrarAlAgregar) "evento" else "tarea"
         val elegido = JSONObject()
         if (tab == "calendario") elegido.put("fecha", diaElegido)
         if (tab == "tareas" && lista == "mi_dia") elegido.put("mi_dia", AgendaStore.hoy())
         if (tab == "tareas" && lista == "importante") elegido.put("importante", true)
+        val secciones = AgendaStore.secciones(this)
+        prefs.getString("ultima_etiqueta", null)?.takeIf { s -> secciones.any { it.id == s } }?.let { elegido.put("seccion_id", it) }
+        // the event's fields
+        val cals = AgendaStore.calendarios(this).filter { AgendaEstilo.esCalendarioDeEtiqueta(it) }
+        var calId = prefs.getString("ultimo_calendario", null)?.takeIf { c -> cals.any { it.optString("id") == c } }
+            ?: cals.firstOrNull { it.optBoolean("is_default") }?.optString("id") ?: cals.firstOrNull()?.optString("id")
+        var fechaEv = if (tab == "calendario") diaElegido else AgendaStore.hoy()
+        var todoDia = false
+        val ahora = AgendaStore.calendario()
+        var hIni = horaEscrita(String.format(Locale.US, "%02d:%02d", ahora.get(Calendar.HOUR_OF_DAY), ahora.get(Calendar.MINUTE))) ?: "09:00"
+        if (fechaEv != AgendaStore.hoy()) hIni = "09:00"
+        var hFin = sumarMinutos(hIni, 60)
+        var alerta: Int? = null
+
         val (dialog, caja) = hoja()
+        caja.addView(ui.text("Nuevo", 17f, ui.ink, bold = true).apply { setPadding(dp(4), 0, 0, 0) })
+        val subtitulo = ui.text("", 13f, ui.muted).apply { setPadding(dp(4), dp(2), 0, dp(10)) }
+        caja.addView(subtitulo)
+        val seg = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = round(if (ui.night) 0x0DFFFFFF else 0x0D18181B, 999, line)
+        }
+        caja.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38)).apply { bottomMargin = dp(8) })
         val campo = EditText(this).apply {
-            hint = "Agregar una tarea"
             setTextColor(ui.ink); setHintTextColor(ui.hintColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             background = null
@@ -1473,38 +1514,110 @@ class AgendaActivity : Activity() {
             setPadding(dp(4), dp(6), dp(4), dp(10))
         }
         caja.addView(campo)
-        val atajos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(14)) }
-        fun pintar() {
-            atajos.removeAllViews()
-            val t = AgendaStore.Tarea(elegido)
-            fun add(texto: String, on: Boolean, punto: Int? = null, accion: () -> Unit) = atajos.addView(pastilla(texto, on, punto, accion),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) })
-            add(t.fecha?.let { fechaCorta(it) + (t.hora?.let { h -> " " + horaBonita(it, h) } ?: "") } ?: "Fecha", t.fecha != null) {
-                elegirFecha(t) { cambios -> for (k in cambios.keys()) elegido.put(k, cambios.get(k)); pintar() }
-            }
-            add(t.recordar?.let { recordarCorto(it) } ?: "Recordar", t.recordar != null) {
-                elegirRecordar(t.recordar, t.fecha, t.hora, conExacta = true) { r -> elegido.put("recordar", r); conFechaSiHaceFalta(elegido, t, r); pintar() }
-            }
-            add(t.repetir?.let { textoRepetir(it) } ?: "Repetir", t.repetir != null) {
-                elegirRepetir(t.repetir) { r -> elegido.put("repetir", r); if (r != JSONObject.NULL && t.fecha == null) elegido.put("fecha", AgendaStore.hoy()); pintar() }
-            }
-            add("Mi día", t.miDia) { elegido.put("mi_dia", if (t.miDia) JSONObject.NULL else AgendaStore.hoy()); pintar() }
-            add(if (t.importante) "★ Importante" else "☆ Importante", t.importante) { elegido.put("importante", !t.importante); pintar() }
-            val sec = t.seccionId?.let { s -> AgendaStore.secciones(this).firstOrNull { it.id == s } }
-            val col = sec?.let { AgendaEstilo.calDeTarea(t, mapOf(it.id to it), AgendaEstilo.calendarios(this))?.color?.de(ui.night) }
-            add(sec?.nombre ?: "Etiqueta", sec != null, col) { elegirEtiqueta(t.seccionId) { s -> elegido.put("seccion_id", s); pintar() } }
+        val cuerpo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        caja.addView(cuerpo)
+        val lugar = EditText(this).apply {
+            hint = "Ubicación"
+            setTextColor(ui.ink); setHintTextColor(ui.hintColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = round(ui.tile, 12)
+            setSingleLine()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        pintar()
-        caja.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(atajos) })
+        val boton = ui.primaryButton("Agregar") { }
+        caja.addView(boton)
+
         fun guardar() {
             val titulo = campo.text.toString().trim()
-            if (titulo.isEmpty()) { campo.error = "Escribe la tarea"; return }
-            AgendaStore.nuevaTarea(this, titulo, elegido)
+            if (titulo.isEmpty()) { campo.error = if (modo == "evento") "Escribe el título" else "Escribe la tarea"; return }
+            if (modo == "tarea") {
+                AgendaStore.nuevaTarea(this, titulo, elegido)
+                prefs.edit().putString("ultima_etiqueta", AgendaStore.Tarea(elegido).seccionId).apply()
+            } else {
+                val cid = calId ?: run { campo.error = "No hay calendarios: créalos en la Agenda web"; return }
+                val (ini, fin) = if (todoDia) {
+                    val a = AgendaStore.calendarioDe(fechaEv)!!.timeInMillis
+                    a to a + 86_400_000L
+                } else {
+                    val a = AgendaStore.calendarioDe(fechaEv, hIni)!!.timeInMillis
+                    var b = AgendaStore.calendarioDe(fechaEv, hFin)!!.timeInMillis
+                    if (b <= a) b += if (hFin < hIni) 86_400_000L else 3_600_000L
+                    a to b
+                }
+                val campos = JSONObject().put("calendar_id", cid).put("title", titulo.take(300))
+                    .put("start_at", ini * 1_000_000L).put("end_at", fin * 1_000_000L).put("all_day", todoDia)
+                    .put("location", lugar.text.toString().trim())
+                    .put("meta", JSONObject().apply { alerta?.let { put("alert_minutes", it) } })
+                AgendaStore.nuevoEvento(this, campos)
+                prefs.edit().putString("ultimo_calendario", cid).apply()
+            }
             despuesDeCambiar()
             dialog.dismiss()
         }
+
+        fun pintar() {
+            seg.removeAllViews()
+            for ((id, nombre) in listOf("evento" to "Evento", "tarea" to "Tarea")) {
+                val on = modo == id
+                seg.addView(ui.text(nombre, 14f, if (on) ui.ink else ui.muted, semibold = on).apply {
+                    gravity = Gravity.CENTER
+                    if (on) { background = round(cardBg, 999); elevation = dp(1).toFloat() }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = nombre + if (on) ", seleccionado" else ""
+                    setOnClickListener { modo = id; pintar() }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+            campo.hint = if (modo == "evento") "Título del evento" else "Agregar una tarea"
+            (boton as? TextView)?.text = if (modo == "evento") "Crear evento" else "Crear tarea"
+            boton.setOnClickListener { guardar() }
+            cuerpo.removeAllViews()
+            (lugar.parent as? ViewGroup)?.removeView(lugar)
+            if (modo == "tarea") {
+                val t = AgendaStore.Tarea(elegido)
+                subtitulo.text = t.fecha?.let { fechaLarga(AgendaStore.calendarioDe(it)!!) } ?: "Sin fecha"
+                val atajos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(14)) }
+                fun add(texto: String, on: Boolean, punto: Int? = null, accion: () -> Unit) = atajos.addView(pastilla(texto, on, punto, accion),
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) })
+                add(t.fecha?.let { fechaCorta(it) + (t.hora?.let { h -> " $h" } ?: "") } ?: "Fecha", t.fecha != null) {
+                    elegirFecha(t) { cambios -> for (k in cambios.keys()) elegido.put(k, cambios.get(k)); pintar() }
+                }
+                add(t.recordar?.let { recordarCorto(it) } ?: "Recordar", t.recordar != null) {
+                    elegirRecordar(t.recordar, t.fecha, t.hora, conExacta = true) { r -> elegido.put("recordar", r); conFechaSiHaceFalta(elegido, t, r); pintar() }
+                }
+                add(t.repetir?.let { textoRepetir(it) } ?: "Repetir", t.repetir != null) {
+                    elegirRepetir(t.repetir) { r -> elegido.put("repetir", r); if (r != JSONObject.NULL && t.fecha == null) elegido.put("fecha", AgendaStore.hoy()); pintar() }
+                }
+                add("Mi día", t.miDia) { elegido.put("mi_dia", if (t.miDia) JSONObject.NULL else AgendaStore.hoy()); pintar() }
+                add(if (t.importante) "★ Importante" else "☆ Importante", t.importante) { elegido.put("importante", !t.importante); pintar() }
+                val sec = t.seccionId?.let { s -> AgendaStore.secciones(this).firstOrNull { it.id == s } }
+                val col = sec?.let { AgendaEstilo.calDeTarea(t, mapOf(it.id to it), AgendaEstilo.calendarios(this))?.color?.de(ui.night) }
+                add(sec?.let { "Calendario: ${it.nombre}" } ?: "Calendario", sec != null, col) { elegirEtiqueta(t.seccionId) { s -> elegido.put("seccion_id", s); pintar() } }
+                cuerpo.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(atajos) })
+            } else {
+                subtitulo.text = fechaLarga(AgendaStore.calendarioDe(fechaEv)!!)
+                val cal = cals.firstOrNull { it.optString("id") == calId }
+                cuerpo.addView(opcion(R.drawable.ic_ag_tag, "Calendario: " + (cal?.let { AgendaEstilo.nombreCalendario(it.optString("name")) } ?: "—"), false, false,
+                    cal?.let { AgendaEstilo.paleta(it.optString("color")).de(ui.night) }) {
+                    menu("Calendario", cals.map { c ->
+                        Item(AgendaEstilo.nombreCalendario(c.optString("name")), R.drawable.ic_ag_tag, activo = c.optString("id") == calId,
+                            punto = AgendaEstilo.paleta(c.optString("color")).de(ui.night)) { calId = c.optString("id"); pintar() }
+                    })
+                })
+                cuerpo.addView(opcion(R.drawable.ic_ui_calendar, "Cuándo: " + fechaLarga(AgendaStore.calendarioDe(fechaEv)!!), false) { calendarioPicker(fechaEv) { f -> fechaEv = f; pintar() } })
+                cuerpo.addView(opcion(R.drawable.ic_ag_clock, "Todo el día", todoDia) { todoDia = !todoDia; pintar() })
+                if (!todoDia) {
+                    cuerpo.addView(opcion(R.drawable.ic_ag_clock, "Empieza a las $hIni", false) { horaPicker(hIni) { h -> hFin = sumarMinutos(h, minutosEntre(hIni, hFin)); hIni = h; pintar() } })
+                    cuerpo.addView(opcion(R.drawable.ic_ag_clock, "Termina a las $hFin", false) { horaPicker(hFin) { h -> hFin = h; pintar() } })
+                }
+                cuerpo.addView(opcion(R.drawable.ic_ag_bell, alerta?.let { "Recordatorio: " + AgendaEstilo.minutosTexto(it).replaceFirstChar { c -> c.lowercase() } } ?: "Sin recordatorio", alerta != null) {
+                    elegirRecordar(alerta?.toString(), fechaEv, if (todoDia) null else hIni, conExacta = false, evento = true) { r -> alerta = (r as? String)?.toIntOrNull(); pintar() }
+                })
+                cuerpo.addView(lugar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6); bottomMargin = dp(12) })
+            }
+        }
+        pintar()
         campo.setOnEditorActionListener { _, _, _ -> guardar(); true }
-        caja.addView(ui.primaryButton("Agregar") { guardar() })
         if (cerrarAlAgregar) dialog.setOnDismissListener { cerrarAlAgregar = false; finish() }
         dialog.show()
         campo.requestFocus()
@@ -1515,6 +1628,9 @@ class AgendaActivity : Activity() {
     private fun detalle(original: AgendaStore.Tarea) {
         val (dialog, caja) = hoja(scrollable = true)
         val id = original.id
+        // AGE-29: the changes show at once; Cancelar leaves it as it was when opened, Guardar keeps it and closes
+        val alAbrir = JSONObject(original.json.toString())
+        var cancelada = false
         fun actual() = AgendaStore.tarea(this, id)
         fun cambiar(campos: JSONObject) { AgendaStore.cambiarTarea(this, id, campos); despuesDeCambiar() }
         val tituloCampo = EditText(this).apply {
@@ -1627,10 +1743,38 @@ class AgendaActivity : Activity() {
                 12.5f, ui.muted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             pie.addView(iconButton(R.drawable.ic_ag_trash, "Eliminar tarea", red) { confirmarBorrar(t) { dialog.dismiss() } })
             cuerpo.addView(pie)
+            val botones = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(14), 0, 0) }
+            botones.addView(pastilla("Cancelar", false) {
+                cancelada = true
+                val ahora = actual()
+                if (ahora != null) {
+                    val volver = JSONObject()
+                    for (k in listOf("titulo", "notas", "fecha", "hora", "recordar", "repetir", "mi_dia", "importante", "seccion_id", "pasos", "completada", "completada_en")) {
+                        val antes = if (alAbrir.has(k)) alAbrir.get(k) else JSONObject.NULL
+                        val hoyV = if (ahora.json.has(k)) ahora.json.get(k) else JSONObject.NULL
+                        if (antes.toString() != hoyV.toString()) volver.put(k, antes)
+                    }
+                    if (volver.length() > 0) cambiar(volver)
+                }
+                dialog.dismiss()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
+            botones.addView(ui.text("Guardar", 15f, sobreGrafito, semibold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(24), 0, dp(24), 0)
+                background = round(grafito, 999)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { dialog.dismiss() }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+            cuerpo.addView(botones)
         }
         caja.addView(cuerpo)
         pintar()
         dialog.setOnDismissListener {
+            if (cancelada) {
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(window.decorView.windowToken, 0)
+                return@setOnDismissListener
+            }
             val t = actual() ?: return@setOnDismissListener
             val c = JSONObject()
             val titulo = tituloCampo.text.toString().trim()
@@ -1648,12 +1792,28 @@ class AgendaActivity : Activity() {
     }
 
     private fun confirmarBorrar(t: AgendaStore.Tarea, despues: () -> Unit) {
-        AlertDialog.Builder(this)
-            .setTitle("¿Eliminar «${t.titulo}»?")
-            .setMessage("Se elimina de tu Agenda en todos tus dispositivos.")
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("Eliminar") { _, _ -> AgendaStore.borrarTarea(this, t.id); despuesDeCambiar(); despues() }
-            .show()
+        confirmarHanami("¿Eliminar esta tarea?", "«${t.titulo}» se elimina en todos tus dispositivos. No se puede deshacer.") {
+            AgendaStore.borrarTarea(this, t.id); despuesDeCambiar(); despues()
+        }
+    }
+
+    /** AGE-26 · Hanami's confirmation: a clear question, one line of what happens and «Eliminar» in red. */
+    private fun confirmarHanami(pregunta: String, linea: String, boton: String = "Eliminar", accion: () -> Unit) {
+        val (dialog, caja) = hoja()
+        caja.addView(ui.text(pregunta, 18f, ui.ink, bold = true).apply { setPadding(dp(4), 0, dp(4), dp(6)) })
+        caja.addView(ui.text(linea, 14.5f, ui.muted).apply { setPadding(dp(4), 0, dp(4), dp(18)) })
+        val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        fila.addView(pastilla("Cancelar", false) { dialog.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
+        fila.addView(ui.text(boton, 15f, Color.WHITE, semibold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(22), 0, dp(22), 0)
+            background = round(red, 999)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { dialog.dismiss(); accion() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        caja.addView(fila)
+        dialog.show()
     }
 
     // ── Pickers ──
@@ -1892,18 +2052,583 @@ class AgendaActivity : Activity() {
         }
     }
 
+    /** AGE-11 · Hanami's own date picker: Hoy, Mañana and next Monday at hand, then the month (graphite, Sunday first). */
     private fun calendarioPicker(actual: String?, listo: (String) -> Unit) {
-        val c = actual?.let { AgendaStore.calendarioDe(it) } ?: AgendaStore.calendario()
-        DatePickerDialog(this, { _, y, m, d ->
-            listo(String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d))
-        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+        val (dialog, caja) = hoja()
+        val hoy = AgendaStore.hoy()
+        val vistaMes = (actual?.let { AgendaStore.calendarioDe(it) } ?: AgendaStore.calendario()).apply { set(Calendar.DAY_OF_MONTH, 1) }
+        fun elegir(f: String) { dialog.dismiss(); listo(f) }
+        val rapidos = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(10)) }
+        val lunes = AgendaStore.calendario().apply { do add(Calendar.DAY_OF_MONTH, 1) while (get(Calendar.DAY_OF_WEEK) != Calendar.MONDAY) }
+        for ((t, f) in listOf("Hoy" to hoy, "Mañana" to sumarDias(hoy, 1), "Lunes " + lunes.get(Calendar.DAY_OF_MONTH) to AgendaStore.fechaDe(lunes)))
+            rapidos.addView(pastilla(t, f == actual) { elegir(f) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)).apply { marginEnd = dp(8) })
+        caja.addView(rapidos)
+        val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val titulo = ui.text("", 16.5f, ui.ink, bold = true)
+        cab.addView(titulo, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4) })
+        val rejilla = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun pintar() {
+            titulo.text = SimpleDateFormat("LLLL yyyy", es).apply { timeZone = AgendaStore.TZ }.format(vistaMes.time).replaceFirstChar { it.uppercase() }
+            rejilla.removeAllViews()
+            val sem = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (n in listOf("D", "L", "M", "M", "J", "V", "S")) sem.addView(ui.text(n, 11.5f, ui.muted, semibold = true).apply { gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                LinearLayout.LayoutParams(0, dp(22), 1f))
+            rejilla.addView(sem)
+            val c = (vistaMes.clone() as Calendar)
+            val mesV = c.get(Calendar.MONTH)
+            c.add(Calendar.DAY_OF_MONTH, -(c.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY))
+            do {
+                val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                repeat(7) {
+                    val f = AgendaStore.fechaDe(c)
+                    val delMes = c.get(Calendar.MONTH) == mesV
+                    val sel = f == actual
+                    fila.addView(FrameLayout(this).apply {
+                        if (delMes) {
+                            isClickable = true
+                            isFocusable = true
+                            contentDescription = fechaLarga(AgendaStore.calendarioDe(f)!!) + (if (f == hoy) ", hoy" else "") + if (sel) ", elegido" else ""
+                            setOnClickListener { elegir(f) }
+                            addView(ui.text(c.get(Calendar.DAY_OF_MONTH).toString(), 15f, if (sel) sobreGrafito else ui.ink, semibold = sel || f == hoy).apply {
+                                gravity = Gravity.CENTER
+                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                background = when {
+                                    sel -> GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(grafito) }
+                                    f == hoy -> GradientDrawable().apply { shape = GradientDrawable.OVAL; setStroke(dp(1.6f), grafito) }
+                                    else -> null
+                                }
+                            }, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+                        }
+                    }, LinearLayout.LayoutParams(0, dp(44), 1f))
+                    c.add(Calendar.DAY_OF_MONTH, 1)
+                }
+                rejilla.addView(fila)
+            } while (c.get(Calendar.MONTH) == mesV)
+        }
+        cab.addView(iconButton(R.drawable.ic_ui_chevron_left, "Mes anterior", ui.ink) { vistaMes.add(Calendar.MONTH, -1); pintar() })
+        cab.addView(iconButton(R.drawable.ic_ui_chevron_right, "Mes siguiente", ui.ink) { vistaMes.add(Calendar.MONTH, 1); pintar() })
+        caja.addView(cab)
+        caja.addView(rejilla)
+        pintar()
+        caja.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            setPadding(0, dp(10), 0, 0)
+            addView(pastilla("Cancelar", false) { dialog.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(42)))
+        })
+        dialog.show()
     }
 
+    /** «1532» → 15:30, «12:54» → 12:55: hours 0–23, minutes to the nearest five (AGE-27). */
+    private fun horaEscrita(texto: String): String? {
+        val t = texto.trim()
+        val (h, m) = if (t.contains(':')) t.split(':').let { (it.getOrNull(0)?.toIntOrNull() ?: return null) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+        else {
+            val dig = t.filter { it.isDigit() }
+            when (dig.length) {
+                0 -> return null
+                1, 2 -> dig.toInt() to 0
+                3 -> dig.take(1).toInt() to dig.drop(1).toInt()
+                else -> dig.take(2).toInt() to dig.drop(2).take(2).toInt()
+            }
+        }
+        if (h !in 0..23 || m !in 0..59) return null
+        var total = h * 60 + Math.round(m / 5f) * 5
+        if (total >= 24 * 60) total = 24 * 60 - 5
+        return String.format(Locale.US, "%02d:%02d", total / 60, total % 60)
+    }
+
+    /** AGE-27 · 24-hour time, minutes five by five; it can also be typed («1532» → 15:30). */
     private fun horaPicker(actual: String?, listo: (String) -> Unit) {
-        val p = (actual ?: "09:00").split(":").mapNotNull { it.toIntOrNull() }
-        TimePickerDialog(this, { _, h, m -> listo(String.format(Locale.US, "%02d:%02d", h, m)) }, p.getOrElse(0) { 9 }, p.getOrElse(1) { 0 }, false).show()
+        val (dialog, caja) = hoja()
+        var hora = horaEscrita(actual ?: "09:00") ?: "09:00"
+        val campo = EditText(this).apply {
+            setText(hora)
+            setTextColor(ui.ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = round(ui.tile, 14)
+            inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSingleLine()
+            contentDescription = "Hora en formato de 24 horas"
+        }
+        caja.addView(campo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)))
+        val horas = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(4)) }
+        val minutos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+        fun pintar() {
+            for ((caj, valores, esHora) in listOf(Triple(horas, (0..23).toList(), true), Triple(minutos, (0..55 step 5).toList(), false))) {
+                caj.removeAllViews()
+                caj.addView(ui.text(if (esHora) "Hora" else "Minutos", 12.5f, ui.muted, semibold = true).apply { setPadding(dp(4), 0, 0, dp(4)) })
+                valores.chunked(6).forEach { grupo ->
+                    caj.addView(LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        grupo.forEach { v ->
+                            val txt = String.format(Locale.US, "%02d", v)
+                            val sel = if (esHora) hora.take(2) == txt else hora.takeLast(2) == txt
+                            addView(ui.text(txt, 15f, if (sel) sobreGrafito else ui.ink, semibold = sel).apply {
+                                gravity = Gravity.CENTER
+                                background = if (sel) round(grafito, 999) else round(Color.TRANSPARENT, 999, line)
+                                isClickable = true
+                                isFocusable = true
+                                contentDescription = (if (esHora) "$v horas" else "$v minutos") + if (sel) ", elegido" else ""
+                                setOnClickListener {
+                                    hora = if (esHora) txt + hora.drop(2) else hora.take(3) + txt
+                                    campo.setText(hora)
+                                    pintar()
+                                }
+                            }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                        }
+                    })
+                }
+            }
+        }
+        pintar()
+        caja.addView(horas)
+        caja.addView(minutos)
+        campo.setOnEditorActionListener { v, _, _ ->
+            horaEscrita(v.text.toString())?.let { hora = it; campo.setText(it); pintar() } ?: run { campo.error = "Escribe la hora, por ejemplo 15:30" }
+            true
+        }
+        caja.addView(ui.text("Puedes escribirla con el teclado.", 12.5f, ui.muted).apply { setPadding(dp(4), dp(8), 0, 0) })
+        val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0) }
+        fila.addView(pastilla("Cancelar", false) { dialog.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
+        fila.addView(ui.text("Listo", 15f, sobreGrafito, semibold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            background = round(grafito, 999)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val escrita = horaEscrita(campo.text.toString())
+                if (escrita == null) { campo.error = "Escribe la hora, por ejemplo 15:30"; return@setOnClickListener }
+                dialog.dismiss(); listo(escrita)
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        caja.addView(fila)
+        dialog.show()
     }
 
+    // ── «Tu día» y el historial (PRP-24, PRP-26 y PRP-27, con las mismas reglas que la web) ──
+
+    private data class Hecho(val titulo: String, val hecho: Boolean, val evento: Boolean, val fecha: String?)
+    private data class Dia(val f: String, val n: Int, val total: Int, val items: List<Hecho>, val fuera: Boolean = false)
+
+    private fun diaHecha(t: AgendaStore.Tarea): String? = t.json.optLong("completada_en").takeIf { it > 0 }?.let { fechaDeMs(it) }
+    private fun miDiaDe(t: AgendaStore.Tarea): String? = t.json.optString("mi_dia").takeIf { it.length == 10 }
+
+    /** The history starts the day of the first task created or completed (before, the Agenda did not exist). */
+    private fun inicioDatos(d: Datos): String {
+        var m = Long.MAX_VALUE
+        for (t in d.tareas) {
+            if (t.creada > 0) m = minOf(m, t.creada)
+            t.json.optLong("completada_en").takeIf { it > 0 }?.let { m = minOf(m, it) }
+        }
+        return if (m == Long.MAX_VALUE) AgendaStore.hoy() else fechaDeMs(m)
+    }
+
+    /**
+     * What a day had and what was done: today, the tasks of Mi día (not the overdue ones still open) and the ones done
+     * today; another day, the ones done that day and the ones it had (its date or its Mi día) that were not done then;
+     * and that day's events with their «done» circle.
+     */
+    private fun detalleDia(d: Datos, f: String): Dia {
+        val h = AgendaStore.hoy()
+        val lista = mutableListOf<Hecho>()
+        if (f == h) {
+            val venc = d.tareas.filter { AgendaEstilo.estado(it) == Estado.VENCIDA }.map { it.id }.toSet()
+            d.tareas.filter { (miDiaDe(it) == h && (it.completada || it.id !in venc)) || (it.completada && diaHecha(it) == h) }
+                .forEach { lista.add(Hecho(it.titulo, it.completada, false, it.fecha)) }
+        } else {
+            d.tareas.filter { t ->
+                val dh = diaHecha(t)
+                (t.completada && dh == f) || ((t.fecha == f || miDiaDe(t) == f) && (!t.completada || (dh != null && dh > f)))
+            }.forEach { t -> lista.add(Hecho(t.titulo, t.completada && diaHecha(t) == f, false, t.fecha)) }
+        }
+        d.eventos.filter { fechaEv(it) == f }.forEach { lista.add(Hecho(it.titulo, AgendaStore.eventoHecho(this, it.id, f), true, null)) }
+        return Dia(f, lista.count { it.hecho }, lista.size, lista)
+    }
+
+    /** Each day of a range; the future ones and the ones before the Agenda existed stay «fuera» (not counted). */
+    private fun diasDe(d: Datos, desde: String, hasta: String): List<Dia> {
+        val h = AgendaStore.hoy()
+        val ini = inicioDatos(d)
+        val out = mutableListOf<Dia>()
+        var f = desde
+        var guarda = 0
+        while (f <= hasta && guarda++ < 400) {
+            out.add(if (f > h || f < ini) Dia(f, 0, 0, emptyList(), true) else detalleDia(d, f))
+            f = sumarDias(f, 1)
+        }
+        return out
+    }
+
+    private fun mensajeDia(n: Int, total: Int): Pair<String, String> = when {
+        n == 0 -> "Tu día empieza aquí." to "Marca una actividad cuando la termines."
+        n == total -> "¡Completaste tu día!" to "Date un respiro."
+        n == 1 -> "¡Primera del día!" to "Buen comienzo."
+        n == total - 1 -> "¡Ya casi!" to "Solo te falta una."
+        n * 2 > total -> "¡Pasaste la mitad!" to "Faltan ${total - n}."
+        else -> "¡Llevas $n!" to "Sigue así."
+    }
+
+    /** A short comment for a day, without scolding for what was not done. */
+    private fun comentarioDia(x: Dia): String {
+        val esHoy = x.f == AgendaStore.hoy()
+        return when {
+            x.total == 0 -> "No había nada anotado para ese día."
+            x.n == x.total -> if (esHoy) "Hoy lo completaste todo." else "Ese día lo completaste todo."
+            esHoy -> "Llevas ${x.n} de ${x.total}. " + if (x.n * 2 >= x.total) "Ya vas en la mayor parte." else "Todavía hay tiempo."
+            x.n == 0 -> "Ese día no marcaste nada; a veces toca descansar."
+            x.n * 2 >= x.total -> "Hiciste la mayor parte. Lo pendiente puede pasar a otro día."
+            else -> "Fue un día pesado; aun así avanzaste ${x.n}."
+        }
+    }
+
+    /**
+     * PRP-27 / PRP-24 · «Tu día» above Mi día. Compressed: «Tu día» with «N de M», a thin bar and the message; open
+     * (the arrow, remembered): the half-moon gauge with the percentage and a ring for each of the last 7 days. All
+     * done: a tick, «Día completo», the bar full and a soft green.
+     */
+    private fun tarjetaTuDia(d: Datos): View? {
+        val hoy = AgendaStore.hoy()
+        val dias = diasDe(d, sumarDias(hoy, -6), hoy)
+        val hoyD = dias.last()
+        if (hoyD.total == 0) return null
+        val abierta = prefs.getBoolean("tu_dia_abierta", false)
+        val completo = hoyD.n == hoyD.total
+        val frac = hoyD.n.toFloat() / hoyD.total
+        val pct = Math.round(frac * 100)
+        val (titulo, sub) = mensajeDia(hoyD.n, hoyD.total)
+        val lleno = if (completo) green else grafito
+        val caja = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(10), dp(14))
+            background = if (completo) round(conAlfa(green, if (ui.night) 0.16f else 0.10f), 16, conAlfa(green, 0.35f)) else round(cardBg, 16, line)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "${hoyD.n} de ${hoyD.total} actividades de hoy cumplidas ($pct %). $titulo " + if (abierta) "Toca para comprimir." else "Toca para ver tus últimos 7 días."
+            setOnClickListener { prefs.edit().putBoolean("tu_dia_abierta", !abierta).apply(); render() }
+        }
+        val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+        if (completo) cab.addView(FrameLayout(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(green) }
+            addView(ImageView(this@AgendaActivity).apply { setImageResource(R.drawable.ic_ag_check_bold); imageTintList = ColorStateList.valueOf(Color.WHITE) },
+                FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+        cab.addView(ui.text(if (completo) "Día completo" else "Tu día", 15.5f, ui.ink, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (!abierta) cab.addView(ui.text("", 14f, ui.muted).apply { text = SpannableStringBuilder().apply { conColor("${hoyD.n}", ui.ink, bold = true); append(" de ${hoyD.total}") } })
+        cab.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ui_chevron_down); imageTintList = ColorStateList.valueOf(ui.muted)
+            rotation = if (abierta) 180f else 0f
+        }, LinearLayout.LayoutParams(dp(30), dp(20)))
+        caja.addView(cab)
+        if (!abierta) {
+            // PRP-27 · the thin bar
+            caja.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                background = round(if (completo) conAlfa(green, 0.25f) else line, 999)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                if (frac > 0f) addView(View(this@AgendaActivity).apply { background = round(lleno, 999) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac))
+                if (frac < 1f) addView(View(this@AgendaActivity), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - frac))
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(10); marginEnd = dp(6) })
+            caja.addView(ui.text("", 12.5f, ui.muted).apply {
+                text = SpannableStringBuilder().apply { conColor(titulo, ui.ink, bold = true); append(" $sub") }
+                setPadding(0, dp(8), 0, 0)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+        } else {
+            // PRP-24 · the half-moon gauge
+            val medidor = FrameLayout(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            medidor.addView(Medidor(this, frac, line, lleno, dp(12).toFloat()), FrameLayout.LayoutParams(dp(220), dp(122), Gravity.CENTER_HORIZONTAL))
+            medidor.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(ui.text("$pct %", 28f, ui.ink, bold = true))
+                addView(ui.text("${hoyD.n} de ${hoyD.total} ${if (hoyD.total == 1) "actividad" else "actividades"}", 12.5f, ui.muted))
+            }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM))
+            caja.addView(medidor, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(126)).apply { topMargin = dp(8) })
+            caja.addView(ui.text("", 13.5f, ui.muted).apply {
+                text = SpannableStringBuilder().apply { conColor(titulo, ui.ink, bold = true); append(" $sub") }
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), dp(6), dp(12))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            caja.addView(ui.text("Últimos 7 días", 12.5f, ui.muted, semibold = true).apply { setPadding(0, 0, 0, dp(6)) })
+            val semana = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (x in dias) {
+                val letra = if (x.f == hoy) "Hoy" else listOf("D", "L", "M", "M", "J", "V", "S")[AgendaStore.calendarioDe(x.f)!!.get(Calendar.DAY_OF_WEEK) - 1]
+                semana.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    val vale = !x.fuera && x.total > 0
+                    if (vale) { isClickable = true; isFocusable = true; setOnClickListener { hojaDia(x) } }
+                    contentDescription = fechaLarga(AgendaStore.calendarioDe(x.f)!!) + if (vale) ": ${x.n} de ${x.total}" else ": sin actividades"
+                    addView(Aro(this@AgendaActivity, if (x.total > 0) x.n.toFloat() / x.total else 0f, line, grafito, green, dp(2.5f).toFloat(),
+                        vale && x.n == x.total, getDrawable(R.drawable.ic_ag_check_bold)), LinearLayout.LayoutParams(dp(26), dp(26)))
+                    addView(ui.text(if (vale) "${x.n}/${x.total}" else "—", 11.5f, ui.ink, semibold = true).apply { setPadding(0, dp(3), 0, 0) })
+                    addView(ui.text(letra, 11f, if (x.f == hoy) ui.ink else ui.muted, semibold = x.f == hoy))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            caja.addView(semana)
+        }
+        return FrameLayout(this).apply {
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+            addView(caja)
+        }
+    }
+
+    /** Under the month: the chosen day's «done of total» and its comment; tapping it opens the detail. */
+    private fun filaResumenDia(x: Dia): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(10), dp(8), dp(10))
+        background = round(cardBg, 14, line)
+        isClickable = true
+        isFocusable = true
+        contentDescription = "${x.n} de ${x.total} hechas. ${comentarioDia(x)} Toca para ver el detalle."
+        setOnClickListener { hojaDia(x) }
+        addView(Aro(this@AgendaActivity, x.n.toFloat() / x.total, line, grafito, green, dp(2.5f).toFloat(), x.n == x.total, getDrawable(R.drawable.ic_ag_check_bold)),
+            LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(12) })
+        addView(LinearLayout(this@AgendaActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(ui.text("${x.n} de ${x.total} hechas", 14.5f, ui.ink, semibold = true))
+            addView(ui.text(comentarioDia(x), 12.5f, ui.muted))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(ImageView(this@AgendaActivity).apply { setImageResource(R.drawable.ic_ui_chevron_right); imageTintList = ColorStateList.valueOf(ui.muted) },
+            LinearLayout.LayoutParams(dp(20), dp(20)))
+    }.wrap()
+
+    /** PRP-26 · a day in detail: what was done, what was not, and a comment. */
+    private fun hojaDia(x: Dia) {
+        val (dialog, caja) = hoja(scrollable = x.items.size > 8)
+        val esHoy = x.f == AgendaStore.hoy()
+        val cab = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, dp(4), dp(10)) }
+        cab.addView(ui.text(fechaLarga(AgendaStore.calendarioDe(x.f)!!).replaceFirstChar { it.uppercase() } + if (esHoy) " · hoy" else "", 16.5f, ui.ink, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (x.total > 0) cab.addView(ui.text("${x.n} de ${x.total}", 14f, ui.muted, semibold = true))
+        caja.addView(cab)
+        for (it in x.items.sortedBy { !it.hecho }) {
+            caja.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                addView(FrameLayout(this@AgendaActivity).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; if (it.hecho) setColor(green) else setStroke(dp(1.6f), faintCircle) }
+                    if (it.hecho) addView(ImageView(this@AgendaActivity).apply { setImageResource(R.drawable.ic_ag_check_bold); imageTintList = ColorStateList.valueOf(Color.WHITE) },
+                        FrameLayout.LayoutParams(dp(11), dp(11), Gravity.CENTER))
+                }, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
+                val sufijo = when {
+                    it.hecho -> if (it.evento) " · evento" else ""
+                    it.evento -> " · evento sin marcar"
+                    esHoy -> " · pendiente"
+                    else -> " · no se hizo"
+                }
+                addView(ui.text("", 15f, if (it.hecho) ui.ink else ui.muted).apply {
+                    text = SpannableStringBuilder(it.titulo).apply { conColor(sufijo, ui.muted) }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            })
+        }
+        caja.addView(ui.text(comentarioDia(x), 14f, ui.muted).apply { setPadding(dp(4), dp(12), dp(4), 0) })
+        dialog.show()
+    }
+
+    /** The half-moon gauge of «Tu día». */
+    private class Medidor(context: Context, private val frac: Float, private val fondo: Int, private val lleno: Int, private val grosor: Float) : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = grosor }
+        override fun onDraw(canvas: Canvas) {
+            val r = minOf(width / 2f, height.toFloat()) - grosor / 2f
+            val cx = width / 2f
+            val cy = height - grosor / 2f
+            val caja = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+            p.color = fondo
+            canvas.drawArc(caja, 180f, 180f, false, p)
+            if (frac > 0f) { p.color = lleno; canvas.drawArc(caja, 180f, 180f * frac.coerceAtMost(1f), false, p) }
+        }
+    }
+
+    /** A day's ring: it fills with what was done; all done, a green circle with a tick. */
+    private class Aro(context: Context, private val frac: Float, private val fondo: Int, private val lleno: Int, private val verde: Int,
+                      private val grosor: Float, private val completo: Boolean, private val palomita: Drawable?) : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = grosor; strokeCap = Paint.Cap.ROUND }
+        override fun onDraw(canvas: Canvas) {
+            val r = minOf(width, height) / 2f - grosor / 2f
+            val cx = width / 2f
+            val cy = height / 2f
+            if (completo) {
+                p.style = Paint.Style.FILL; p.color = verde
+                canvas.drawCircle(cx, cy, r + grosor / 2f, p)
+                palomita?.mutate()?.let { d ->
+                    d.setTint(Color.WHITE)
+                    val s = (r * 1.1f).toInt()
+                    d.setBounds((cx - s / 2f).toInt(), (cy - s / 2f).toInt(), (cx + s / 2f).toInt(), (cy + s / 2f).toInt())
+                    d.draw(canvas)
+                }
+                return
+            }
+            p.style = Paint.Style.STROKE; p.color = fondo
+            canvas.drawCircle(cx, cy, r, p)
+            if (frac > 0f) {
+                p.color = lleno
+                canvas.drawArc(android.graphics.RectF(cx - r, cy - r, cx + r, cy + r), -90f, 360f * frac.coerceAtMost(1f), false, p)
+            }
+        }
+    }
+
+    // ── AGE-24 / AGE-25 · el ··· de una etiqueta (su calendario) ──
+
+    private fun menuEtiqueta(s: AgendaStore.Seccion, d: Datos) {
+        val calId = s.id.takeIf { it.startsWith("cal-") }?.removePrefix("cal-")
+        val cal = calId?.let { d.cals[it] }
+        val oculta = calId != null && AgendaStore.calendarioOculto(this, calId)
+        val items = mutableListOf<Item?>(Item("Editar", R.drawable.ic_ag_edit) { editarEtiqueta(s, calId) })
+        if (calId != null) items.add(Item(if (oculta) "Mostrar en el calendario" else "Ocultar del calendario", R.drawable.ic_ui_calendar, activo = oculta) {
+            AgendaStore.ocultarCalendario(this, calId, !oculta)
+        })
+        if (cal?.optBoolean("is_default") != true) {
+            items.add(null)
+            items.add(Item("Eliminar", R.drawable.ic_ag_trash, peligro = true) {
+                confirmarHanami("¿Eliminar la etiqueta «${s.nombre}»?", (if (calId != null) "También se borra su calendario con sus eventos. " else "") + "Sus tareas quedan sin clasificar.") {
+                    borrarEtiqueta(s, calId)
+                }
+            })
+        }
+        menu(s.nombre, items, if (calId != null) "Es también un calendario" else null)
+    }
+
+    /** AGE-25 · «Editar calendario»: name and one of the 13 colours; changing it changes its label too (needs the PC). */
+    private fun editarEtiqueta(s: AgendaStore.Seccion, calId: String?) {
+        val (dialog, caja) = hoja()
+        var color = AgendaEstilo.paleta(s.color ?: calId?.let { AgendaEstilo.calendarios(this)[it]?.optString("color") })
+        caja.addView(ui.text("Editar calendario", 17f, ui.ink, semibold = true).apply { setPadding(dp(4), 0, 0, dp(8)) })
+        val campo = EditText(this).apply {
+            setText(s.nombre)
+            setTextColor(ui.ink)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            background = round(ui.tile, 12)
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        caja.addView(campo)
+        val nombreColor = ui.text("", 13.5f, ui.muted, semibold = true).apply { setPadding(dp(4), dp(14), 0, dp(8)) }
+        caja.addView(nombreColor)
+        val muestras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        caja.addView(muestras)
+        val aviso = ui.text(if (calId != null) "Cambia el calendario y su etiqueta. Necesita conexión con tu PC." else "", 12.5f, ui.muted).apply { setPadding(dp(4), dp(10), dp(4), dp(12)) }
+        caja.addView(aviso)
+        fun pintar() {
+            nombreColor.text = "Color · ${color.nombre}"
+            pintarMuestras(muestras, color) { c -> color = c; pintar() }
+        }
+        pintar()
+        val fila = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.END or Gravity.CENTER_VERTICAL }
+        fila.addView(pastilla("Cancelar", false) { dialog.dismiss() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)).apply { marginEnd = dp(10) })
+        val guardar = ui.text("Guardar", 15f, sobreGrafito, semibold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), 0, dp(24), 0)
+            background = round(grafito, 999)
+            isClickable = true
+            isFocusable = true
+        }
+        guardar.setOnClickListener {
+            val nombre = campo.text.toString().trim()
+            if (nombre.isEmpty()) { campo.error = "Escribe el nombre"; return@setOnClickListener }
+            val elegido = color
+            if (calId == null) {
+                AgendaStore.cambiarSeccion(this, s.id, JSONObject().put("nombre", nombre.take(80)).put("color", elegido.hexClaro))
+                AgendaSync.pronto(this); dialog.dismiss(); return@setOnClickListener
+            }
+            guardar.isEnabled = false
+            guardar.text = "Guardando…"
+            Thread {
+                val ok = apiCalendario("POST", "/api/v1/calendars/$calId/update", JSONObject().put("name", nombre.take(80)).put("color", elegido.hexClaro)) != null
+                runOnUiThread {
+                    if (isFinishing) return@runOnUiThread
+                    if (!ok) {
+                        guardar.isEnabled = true; guardar.text = "Guardar"
+                        aviso.setTextColor(red); aviso.text = "No se pudo guardar. Necesitas conexión con tu PC."
+                        return@runOnUiThread
+                    }
+                    AgendaStore.cambiarCalendarioLocal(this, calId, nombre.take(80), elegido.hexClaro, false)
+                    AgendaStore.cambiarSeccion(this, s.id, JSONObject().put("nombre", nombre.take(80)).put("color", elegido.hexClaro))
+                    AgendaSync.pronto(this)
+                    dialog.dismiss()
+                }
+            }.start()
+        }
+        fila.addView(guardar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        caja.addView(fila)
+        dialog.show()
+    }
+
+    /** Deletes the label and, when it is one, its calendar (needs the PC): its tasks stay «Sin clasificar». */
+    private fun borrarEtiqueta(s: AgendaStore.Seccion, calId: String?) {
+        fun local() {
+            for (t in AgendaStore.tareas(this).filter { it.seccionId == s.id }) AgendaStore.cambiarTarea(this, t.id, JSONObject().put("seccion_id", JSONObject.NULL))
+            AgendaStore.cambiarSeccion(this, s.id, JSONObject().put("borrada", System.currentTimeMillis()))
+            calId?.let { AgendaStore.cambiarCalendarioLocal(this, it, null, null, true) }
+            despuesDeCambiar()
+        }
+        if (calId == null) { local(); return }
+        Thread {
+            val ok = apiCalendario("DELETE", "/api/v1/calendars/$calId/delete", null) != null
+            runOnUiThread {
+                if (isFinishing) return@runOnUiThread
+                if (ok) local()
+                else confirmarHanami("No se pudo eliminar", "Eliminar una etiqueta borra su calendario en tu PC, y ahora no hay conexión. Inténtalo cuando vuelva.", "Entendido") { }
+            }
+        }.start()
+    }
+
+    /** One call to Open WebUI's calendars with the app's session; the answer, or null when it failed. */
+    private fun apiCalendario(metodo: String, ruta: String, cuerpo: JSONObject?): JSONObject? = runCatching {
+        val (base, token) = ChatModels.session(this)
+        val c = URL(base + ruta).openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = metodo
+            c.connectTimeout = 8_000
+            c.readTimeout = 15_000
+            c.setRequestProperty("Authorization", "Bearer $token")
+            if (cuerpo != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(cuerpo.toString().toByteArray()) }
+            }
+            if (c.responseCode !in 200..299) return@runCatching null
+            val texto = c.inputStream.bufferedReader().readText()
+            runCatching { JSONObject(texto) }.getOrDefault(JSONObject())
+        } finally {
+            c.disconnect()
+        }
+    }.getOrNull()
+
+    /** The 13 colours to choose from, seven per row; the chosen one with its ring and ✓. */
+    private fun pintarMuestras(muestras: LinearLayout, elegido: AgendaEstilo.Color13, alElegir: (AgendaEstilo.Color13) -> Unit) {
+        muestras.removeAllViews()
+        AgendaEstilo.PALETA.chunked(7).forEach { fila ->
+            muestras.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                fila.forEach { c ->
+                    val on = c == elegido
+                    addView(FrameLayout(this@AgendaActivity).apply {
+                        isClickable = true
+                        isFocusable = true
+                        contentDescription = c.nombre + if (on) ", seleccionado" else ""
+                        addView(View(this@AgendaActivity).apply {
+                            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c.de(ui.night)); if (on) setStroke(dp(2.5f), grafito) }
+                        }, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.CENTER))
+                        if (on) addView(ImageView(this@AgendaActivity).apply {
+                            setImageResource(R.drawable.ic_ag_check_bold); imageTintList = ColorStateList.valueOf(Color.WHITE)
+                        }, FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER))
+                        setOnClickListener { alElegir(c) }
+                    }, LinearLayout.LayoutParams(dp(44), dp(44)))
+                }
+            })
+        }
+    }
     // ── Pieces ──
 
     /** A bottom sheet: rounded top, the page dimmed behind. */
@@ -1982,10 +2707,12 @@ class AgendaActivity : Activity() {
     }
 
     /** A label's head: its colour's dot, its name and count; folding when [cerrada] is not null. */
-    private fun grupoEtiqueta(s: AgendaStore.Seccion?, n: Int, d: Datos, cerrada: Boolean?, alTocar: (() -> Unit)? = null): View {
+    private fun grupoEtiqueta(s: AgendaStore.Seccion?, n: Int, d: Datos, cerrada: Boolean?, alMas: (() -> Unit)? = null, alTocar: (() -> Unit)? = null): View {
         val color = s?.let { AgendaEstilo.calDeTarea(AgendaStore.Tarea(JSONObject().put("seccion_id", it.id)), d.secMap, d.cals)?.color?.de(ui.night) }
+        val oculta = s?.id?.takeIf { it.startsWith("cal-") }?.let { AgendaStore.calendarioOculto(this, it.removePrefix("cal-")) } == true
         val nombre = s?.nombre ?: "Sin clasificar"
         return LinearLayout(this).apply {
+            if (oculta) alpha = 0.6f
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(12), dp(16), dp(6))
@@ -1994,9 +2721,10 @@ class AgendaActivity : Activity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
             }, LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) })
             addView(ui.text("", 13.5f, if (s == null) ui.muted else ui.ink, bold = true).apply {
-                text = SpannableStringBuilder(nombre).apply { conColor(" · $n", ui.muted) }
-            })
-            contentDescription = "$nombre, $n" + when (cerrada) { true -> ", plegada"; false -> ", desplegada"; null -> "" }
+                text = SpannableStringBuilder(nombre).apply { conColor(" · $n" + if (oculta) " · oculta" else "", ui.muted) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (alMas != null) addView(masOpciones("etiqueta ${nombre}") { alMas() }.apply { layoutParams = LinearLayout.LayoutParams(dp(40), dp(36)) })
+            contentDescription = "$nombre, $n" + (if (oculta) ", oculta del calendario" else "") + when (cerrada) { true -> ", plegada"; false -> ", desplegada"; null -> "" }
             if (alTocar != null) { isClickable = true; isFocusable = true; setOnClickListener { alTocar() } }
         }
     }
