@@ -383,6 +383,10 @@ Cambios solo de documentación y del servidor, publicados entre las versiones 0.
 
   Detalles, licencia y cómo quitar el icono viejo de la caché en [docs/ICONO-OPENWEBUI.md](docs/ICONO-OPENWEBUI.md).
 
+## 🎨 Tema recomendado
+
+Para la interfaz de Open WebUI se recomienda el tema **[Carbono](https://github.com/YukiChristian/Sakura-OI-Web-Carbono)**. Su instalación, capturas y documentación están en ese repositorio.
+
 ## 🗂️ Novedades de versiones anteriores
 
 ### 0.1.10
