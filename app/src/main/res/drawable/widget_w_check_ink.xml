@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Task ring (AGE-13): black, light grey in dark. Drawn already in its colour: tinting a ring in a widget fills it. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <stroke android:width="2dp" android:color="@color/widget_ink" />
+    <size android:width="22dp" android:height="22dp" />
+</shape>

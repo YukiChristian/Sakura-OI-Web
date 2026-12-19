@@ -114,26 +114,31 @@ class VoiceWidgetProvider : AppWidgetProvider() {
         }
 
         /**
-         * Android 12 and later get the four layouts with the smallest size each needs, and the launcher shows the
-         * largest that fits the widget's real size. Older versions choose here from the reported height.
+         * Android 12 and later get the layouts with the smallest size each needs, and the launcher shows the largest
+         * that fits the widget's real size. Older versions choose here from the reported height. The heights come from
+         * a real launcher (Motorola, rows of about 70 dp: 4×2 ≈ 140, 4×3 ≈ 211, 4×4 ≈ 281 dp); before, 4×3 asked for
+         * 250 dp and fell back to the 4×2 layout with a hole below (pedido de Christian, 18-dic-2026). The pending
+         * tasks are a list that takes whatever height is left, so a bigger widget shows more of them.
          */
         fun update(context: Context, manager: AppWidgetManager, id: Int) {
             val w = Widget(context, id)
             val views = if (Build.VERSION.SDK_INT >= 31) {
                 RemoteViews(linkedMapOf(
                     SizeF(180f, 50f) to w.w1(),
-                    SizeF(180f, 140f) to w.w2(),
-                    SizeF(180f, 250f) to w.w3(),
-                    SizeF(180f, 360f) to w.w4(),
+                    SizeF(180f, 110f) to w.w2(),
+                    SizeF(180f, 175f) to w.w3c(),
+                    SizeF(180f, 250f) to w.w4c(),
+                    SizeF(180f, 340f) to w.w4(),
                 ))
             } else {
                 val options = manager.getAppWidgetOptions(id)
                 val height = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) ?: 0
                 when {
-                    height == 0 -> w.w3()
-                    height < 140 -> w.w1()
-                    height < 250 -> w.w2()
-                    height < 360 -> w.w3()
+                    height == 0 -> w.w3c()
+                    height < 110 -> w.w1()
+                    height < 175 -> w.w2()
+                    height < 250 -> w.w3c()
+                    height < 340 -> w.w4c()
                     else -> w.w4()
                 }
             }
@@ -229,29 +234,57 @@ class VoiceWidgetProvider : AppWidgetProvider() {
             /** W2 · 4×2, or W8. */
             fun w2(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_w2).apply { cabecera(this, 50) }
 
-            /** W3 / W4 · 4×3 with the nearest task, or W9. */
+            /** The pending tasks as a list that fills the card (W3, W3 compacto, W4): tick completes, the row opens. */
+            private fun lista(views: RemoteViews, tareas: List<AgendaStore.Tarea>) {
+                views.setViewVisibility(R.id.widget_task_list, if (tareas.isEmpty()) View.GONE else View.VISIBLE)
+                @Suppress("DEPRECATION")
+                views.setRemoteAdapter(R.id.widget_task_list,
+                    Intent(context, AgendaWidgetService::class.java).setData(Uri.parse("sakura-widget://$id/tareas")))
+                views.setPendingIntentTemplate(R.id.widget_task_list, AgendaWidget.plantilla(context, code + 22))
+                views.setContentDescription(R.id.widget_task_list, "Pendientes, ${tareas.size}")
+            }
+
+            /** W3 compacto · 4×3 in launchers with short rows: the 4×1 row to write and talk, then the pending tasks. */
+            fun w3c(): RemoteViews = compacto(R.layout.widget_w3c)
+
+            /** W5 compacto · 4×4 in launchers with short rows: the same row, the pending tasks and the actions at full size. */
+            fun w4c(): RemoteViews = compacto(R.layout.widget_w4c)
+
+            private fun compacto(layout: Int): RemoteViews = RemoteViews(context.packageName, layout).apply {
+                setViewVisibility(R.id.widget_field, if (offline) View.GONE else View.VISIBLE)
+                setViewVisibility(R.id.widget_off_pill, if (offline) View.VISIBLE else View.GONE)
+                if (offline) {
+                    setImageViewBitmap(R.id.widget_off_avatar, avatar(42))
+                    setOnClickPendingIntent(R.id.widget_off_pill, retry)
+                } else {
+                    setImageViewBitmap(R.id.widget_avatar, avatar(42))
+                    setViewVisibility(R.id.widget_chev, if (several) View.VISIBLE else View.GONE)
+                    setOnClickPendingIntent(R.id.widget_model, if (several) picker else chat)
+                    setContentDescription(R.id.widget_model, context.getString(if (several) R.string.widget_change_model else R.string.widget_open_chat, model.name))
+                    setTextViewText(R.id.widget_hint, "Escríbele a ${ChatModels.shortName(model)}…")
+                    setOnClickPendingIntent(R.id.widget_field, chat)
+                    setContentDescription(R.id.widget_field, "Escribir a ${model.name}")
+                }
+                microfono(this)
+                lista(this, tarjeta(this))
+                acciones(this)
+            }
+
+            /** W3 / W4 · 4×3 with the pending tasks filling the rest, or W9. */
             fun w3(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_w3).apply {
                 cabecera(this, 50)
-                val tareas = tarjeta(this)
-                removeAllViews(R.id.widget_tasks)
-                tareas.firstOrNull()?.let { t ->
-                    val fila = AgendaWidget.fila(context, t, AgendaWidget.secciones(context))
-                    fila.setOnClickPendingIntent(R.id.task_check, AgendaWidget.accion(context, code + 20, AgendaWidget.COMPLETAR, t.id))
-                    fila.setOnClickPendingIntent(R.id.task_row, AgendaWidget.accion(context, code + 21, AgendaWidget.ABRIR, t.id))
-                    addView(R.id.widget_tasks, fila)
-                }
+                lista(this, tarjeta(this))
             }
 
             /** W5 / W6 · 4×4: the tasks scroll inside the widget, then Nuevo chat · Agenda · Notas; or W10. */
             fun w4(): RemoteViews = RemoteViews(context.packageName, R.layout.widget_w4).apply {
                 cabecera(this, 50)
-                val tareas = tarjeta(this)
-                setViewVisibility(R.id.widget_task_list, if (tareas.isEmpty()) View.GONE else View.VISIBLE)
-                @Suppress("DEPRECATION")
-                setRemoteAdapter(R.id.widget_task_list,
-                    Intent(context, AgendaWidgetService::class.java).setData(Uri.parse("sakura-widget://$id/tareas")))
-                setPendingIntentTemplate(R.id.widget_task_list, AgendaWidget.plantilla(context, code + 22))
-                setContentDescription(R.id.widget_task_list, "Pendientes, ${tareas.size}")
+                lista(this, tarjeta(this))
+                acciones(this)
+            }
+
+            /** Nuevo chat · Agenda · Notas; offline only the Agenda stays active (W10). */
+            private fun acciones(views: RemoteViews) = with(views) {
                 setOnClickPendingIntent(R.id.widget_calendar, agenda)
                 setInt(R.id.widget_calendar, "setBackgroundResource", if (offline) R.drawable.widget_w_action_on else R.drawable.widget_w_action)
                 val off = context.getColor(R.color.widget_check_ring)

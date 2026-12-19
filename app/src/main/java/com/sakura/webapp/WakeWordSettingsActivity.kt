@@ -159,6 +159,35 @@ class WakeWordSettingsActivity : ComponentActivity() {
             addView(wakeSwitch, LinearLayout.LayoutParams(ui.dp(52), ui.dp(30)).apply { marginStart = ui.dp(12) })
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
 
+        // Battery (18-dic-2026): with the screen off it rests unless asked otherwise
+        val pantallaSwitch = PillSwitch(context, parts.blue, if (ui.night) 0xFF3F3F46.toInt() else 0xFFD4D4D8.toInt(), Color.WHITE).apply {
+            contentDescription = "Escuchar con la pantalla apagada"
+            set(WakeWordModel.listensWithScreenOff(this@WakeWordSettingsActivity))
+            onToggle = { on ->
+                WakeWordModel.setListensWithScreenOff(this@WakeWordSettingsActivity, on)
+                if (WakeWordService.running) runCatching {
+                    startService(Intent(this@WakeWordSettingsActivity, WakeWordService::class.java).setAction(WakeWordService.ACTION_RECHECK))
+                }
+            }
+        }
+        addView(LinearLayout(context).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = ui.dp(16).toFloat()
+                setColor(parts.panel)
+                setStroke(ui.dp(1), parts.panelRing)
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(ui.text("Escuchar con la pantalla apagada", 15.5f, ui.ink, semibold = true))
+                addView(ui.text("Gasta más batería. Apagado, «Oye, Sakura» escucha solo con la pantalla encendida, y descansa con el ahorro de energía o con menos del 15 % de batería.", 13f, ui.muted).apply {
+                    setPadding(0, ui.dp(2), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(pantallaSwitch, LinearLayout.LayoutParams(ui.dp(52), ui.dp(30)).apply { marginStart = ui.dp(12) })
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(10) })
+
         // Model download.
         downloadAmount = ui.text("", 13f, ui.muted)
         downloadBar = parts.Progress()

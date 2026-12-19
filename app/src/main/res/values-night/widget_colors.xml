@@ -25,4 +25,5 @@
     <color name="widget_amber_soft">#33FAC83C</color>
     <color name="widget_amber_ring">#66F5D06A</color>
     <color name="widget_check_ring">#FFA1A1AA</color>
+    <color name="widget_red">#FFE0594A</color>
 </resources>

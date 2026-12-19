@@ -47,6 +47,19 @@ object WakeWordModel {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, enabled).apply()
     }
 
+    /**
+     * «Escuchar con la pantalla apagada» (off by default, pedido de Christian, 18-dic-2026: «la activación por voz
+     * consume mucho»). Reading the microphone without pause keeps the phone from resting; with the screen off it
+     * now rests, and the phrase works again as soon as the screen turns on.
+     */
+    fun listensWithScreenOff(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_SCREEN_OFF, false)
+
+    fun setListensWithScreenOff(context: Context, on: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_SCREEN_OFF, on).apply()
+    }
+    private const val KEY_SCREEN_OFF = "screen_off"
+
     /** Downloads and unpacks the model; blocking, reports progress (0 to 100) and the bytes read of the total. */
     fun download(context: Context, onProgress: (percent: Int, read: Long, total: Long) -> Unit) {
         val target = dir(context)
@@ -103,6 +116,12 @@ class WakeWordService : Service(), RecognitionListener {
     private var speech: WakeGate? = null
     private var recognizer: Recognizer? = null
     private var paused = false
+    /**
+     * Resting to save battery (18-dic-2026): the screen is off (unless «Escuchar con la pantalla apagada»), the phone
+     * is in battery saver, or the battery is under 15 % and not charging. Separate from [paused] (Sakura on screen).
+     */
+    private var resting = false
+    private var restReceiver: android.content.BroadcastReceiver? = null
     private var lastTrigger = 0L
     /** When the recognizer last reported anything; it reports every fraction of a second while it hears. */
     private var lastHeardAt = 0L
@@ -114,7 +133,7 @@ class WakeWordService : Service(), RecognitionListener {
      */
     private val watchdog = object : Runnable {
         override fun run() {
-            if (!paused && model != null) {
+            if (!paused && !resting && model != null) {
                 if (speech == null) {
                     Log.i(TAG, "Wake word: listening again")
                     startListening()
@@ -135,7 +154,7 @@ class WakeWordService : Service(), RecognitionListener {
      * listening back instead of leaving it off.
      */
     private val resumeAfterTrigger = Runnable {
-        if (!paused && speech == null) {
+        if (!paused && !resting && speech == null) {
             Log.i(TAG, "Wake word: Sakura did not come up after the phrase; listening again")
             startListening()
         }
@@ -160,6 +179,11 @@ class WakeWordService : Service(), RecognitionListener {
                 startListening()
                 return START_NOT_STICKY
             }
+            // «Escuchar con la pantalla apagada» changed: rest or listen again right away
+            ACTION_RECHECK -> {
+                if (running) checkRest()
+                return START_NOT_STICKY
+            }
             // Debug builds only: the same steps as hearing the phrase, for tests without a microphone.
             ACTION_TEST_HEARD -> {
                 if (BuildConfig.DEBUG && running) heard("(prueba)")
@@ -179,6 +203,7 @@ class WakeWordService : Service(), RecognitionListener {
             startForeground(NOTIFICATION_ID, listeningNotification())
         }
         running = true
+        watchRest()
         main.removeCallbacks(watchdog)
         main.postDelayed(watchdog, WATCHDOG_MS)
         warmUpWebEngine()
@@ -214,7 +239,7 @@ class WakeWordService : Service(), RecognitionListener {
 
     private fun startListening() {
         val m = model ?: return
-        if (paused || speech != null) return
+        if (paused || resting || speech != null) return
         try {
             val r = Recognizer(m, SAMPLE_RATE).also { recognizer = it }
             lastHeardAt = System.currentTimeMillis()
@@ -335,7 +360,7 @@ class WakeWordService : Service(), RecognitionListener {
         return NotificationCompat.Builder(this, CHANNEL_LISTENING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.wake_listening_title, phrase))
-            .setContentText(getString(R.string.wake_listening_text, phrase))
+            .setContentText(if (resting) "En pausa para ahorrar batería: vuelve a escuchar al encender la pantalla." else getString(R.string.wake_listening_text, phrase))
             .setOngoing(true)
             .setSilent(true)
             .setContentIntent(settings)
@@ -344,7 +369,48 @@ class WakeWordService : Service(), RecognitionListener {
             .build()
     }
 
+    /** Follows the screen, battery saver and battery level, and rests or listens again when they change. */
+    private fun watchRest() {
+        if (restReceiver == null) {
+            val r = object : android.content.BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) = checkRest()
+            }
+            val filtro = android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_BATTERY_LOW)
+                addAction(Intent.ACTION_BATTERY_OKAY)
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+                addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            }
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, filtro, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(r, filtro)
+            restReceiver = r
+        }
+        checkRest()
+    }
+
+    private fun shouldRest(): Boolean {
+        val pm = getSystemService(android.os.PowerManager::class.java) ?: return false
+        if (pm.isPowerSaveMode) return true
+        if (!pm.isInteractive && !WakeWordModel.listensWithScreenOff(this)) return true
+        val bm = getSystemService(android.os.BatteryManager::class.java) ?: return false
+        val nivel = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        return nivel in 0..14 && !bm.isCharging
+    }
+
+    private fun checkRest() {
+        val ahora = shouldRest()
+        if (ahora == resting) return
+        resting = ahora
+        Log.i(TAG, if (resting) "Wake word: resting (screen off, battery saver or low battery)" else "Wake word: listening again")
+        if (resting) stopListening() else startListening()
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, listeningNotification()) }
+    }
+
     override fun onDestroy() {
+        restReceiver?.let { runCatching { unregisterReceiver(it) } }
+        restReceiver = null
         running = false
         main.removeCallbacks(watchdog)
         main.removeCallbacks(resumeAfterTrigger)
@@ -357,6 +423,7 @@ class WakeWordService : Service(), RecognitionListener {
     companion object {
         const val ACTION_STOP = "com.sakura.webapp.wake.STOP"
         const val ACTION_PAUSE = "com.sakura.webapp.wake.PAUSE"
+        const val ACTION_RECHECK = "com.sakura.webapp.wake.RECHECK"
         const val ACTION_RESUME = "com.sakura.webapp.wake.RESUME"
         const val ACTION_TEST_HEARD = "com.sakura.webapp.wake.TEST_HEARD"
         const val EXTRA_PAUSED = "paused"

@@ -48,7 +48,7 @@ object AgendaWidget {
         val cal = AgendaEstilo.calDeTarea(t, datos.secciones, datos.cals)
         val vencida = AgendaEstilo.estado(t) == AgendaEstilo.Estado.VENCIDA
         // AGE-13: the ring is black (as the web since 24-nov) and the palette's red when it is overdue
-        v.setInt(R.id.task_ring, "setColorFilter", if (vencida) AgendaEstilo.rojo(night) else context.getColor(R.color.widget_ink))
+        v.setImageViewResource(R.id.task_ring, if (vencida) R.drawable.widget_w_check_vencida else R.drawable.widget_w_check_ink)
         val recordar = t.recordar
         val partes = mutableListOf<String>()
         t.fecha?.let { partes.add((if (vencida) "Vencida · " else "") + fechaCorta(it) + (t.hora?.let { h -> " " + hora(it, h) } ?: "")) }

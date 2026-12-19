@@ -2,6 +2,19 @@
 
 Cambios de Sakura Hanami Open WebUI (antes Sakura OI Web y SakuraWebApp) por versión. La versión de cada APK está en `app/build.gradle.kts` (`versionName` y `versionCode`).
 
+## 1.0 Beta 018 (versionCode 87) — 19 de diciembre de 2026
+
+Publicado en [GitHub Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/tag/v1.0-Beta-018).
+
+### Corregido
+- **El widget se ve bien en lanzadores de filas bajas.** En algunos teléfonos un 4×3 mide unos 210 dp y el diseño 4×3 pedía 250: caía al 4×2 y quedaba un hueco abajo. Ahora cada tamaño pide lo que de verdad necesita (4×2 desde 110 dp, 4×3 desde 175, 4×4 desde 250) y hay versiones compactas del 4×3 y el 4×4.
+- **Los aros de las tareas vencidas** ya no salen rellenos en el widget.
+
+### Cambiado
+- **Widget 4×3 compacto:** la fila para escribir y hablar, Pendientes y abajo **Nuevo chat · Agenda · Notas** en una barra delgada. **4×4 compacto:** lo mismo con los botones de tamaño normal. Las tareas son una lista que ocupa el alto que quede: entre más grande el widget, más tareas se ven.
+- **«Oye, Sakura» gasta mucho menos batería:** descansa con la pantalla apagada y vuelve a escuchar al encenderla; también con el ahorro de energía o con menos del 15 % de batería sin cargar. La notificación avisa cuando está en pausa. En sus ajustes, **Escuchar con la pantalla apagada** (apagado) lo deja escuchando siempre, como antes.
+- **La Agenda se sincroniza cada 30 minutos** (antes 15) y no lo hace con la batería baja; abrir la app o la Agenda sigue sincronizando al momento. Si tu PC no responde, deja de esperar a los 15 s (antes 30).
+
 ## 1.0 Beta 017 (versionCode 86) — 3 de diciembre de 2026
 
 Publicado en [GitHub Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/tag/v1.0-Beta-017). Lo nuevo es para la Agenda sin conexión; con conexión la app sigue abriendo la Agenda web, que ya lo tenía.

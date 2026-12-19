@@ -274,6 +274,8 @@ Opcional y desactivado por defecto. Tiene pantalla propia (`WakeWordSettingsActi
 
 ## Batería en segundo plano (1.0 Beta 016)
 
+- **1.0 Beta 018:** `WakeWordService` descansa (`resting`, aparte de `paused`) con la pantalla apagada salvo **Escuchar con la pantalla apagada** (`WakeWordModel.listensWithScreenOff`), con el ahorro de energía o con menos del 15 % sin cargar; sigue `SCREEN_ON/OFF`, `POWER_SAVE_MODE_CHANGED` y la batería, suelta el micrófono al descansar y la notificación lo dice. `AgendaSync` usa el trabajo 4203 cada 30 min con `setRequiresBatteryNotLow` (cancela el 4201 de 15 min) y espera 8 s / 15 s. Widget: tamaños 50 / 110 / 175 / 250 / 340 dp con `widget_w3c` y `widget_w4c` (fila de escribir y hablar, lista de Pendientes que llena el resto, acciones); los aros son `widget_w_check_ink` y `widget_w_check_vencida` (teñir un aro con `setColorFilter` lo rellenaba).
+
 - `PageSleep`: 10 minutos después de salir de la app, `MainActivity` pausa los temporizadores del WebView (`pauseTimers`) y detiene el servicio de primer plano; si un modelo está respondiendo espera más (revisa el chat). Al volver, `onStart` los reanuda.
 - `WakeGate`: «Oye, Sakura» lee el micrófono y solo pasa el audio al reconocedor de Vosk cuando el nivel indica que puede haber voz.
 
