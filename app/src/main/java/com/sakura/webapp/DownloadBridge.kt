@@ -120,6 +120,11 @@ class DownloadBridge(
             .lowercase()
             .takeIf { it.isNotEmpty() && it.length <= 8 && it.all(Char::isLetterOrDigit) }
         val ext = requestedExt ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+        // Sakura's own media names ("Imagen 0042 - Title - 2026-12-20.png") are kept as they are; any other
+        // requested name still becomes a download key.
+        val sakuraName = requested.orEmpty().substringAfterLast('/').trim()
+            .takeIf { SAKURA_NAME.matches(it) && it.length <= 120 }
+        if (sakuraName != null) return sakuraName
         val key = downloadKey()
         return if (ext != null) "$key.$ext" else key
     }
@@ -142,6 +147,11 @@ class DownloadBridge(
         private val random = java.security.SecureRandom()
 
         /** Today's date as yyyyMMdd followed by four random letters or digits, e.g. 20261108Bn21. */
+        /** Format chosen by Christian on 20-Dec-2026: type, 4-digit number, title, date. */
+        private val SAKURA_NAME = Regex(
+            "^(Imagen|Video|Canción) \\d{4,6} - [^\\\\/:*?\"<>|\\p{Cntrl}]{1,60} - \\d{4}-\\d{2}-\\d{2}\\.[A-Za-z0-9]{2,5}$"
+        )
+
         fun downloadKey(): String {
             val date = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
             val suffix = String(CharArray(4) { KEY_CHARS[random.nextInt(KEY_CHARS.length)] })

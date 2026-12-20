@@ -1,4 +1,4 @@
-# 🌸 Sakura Hanami Open WebUI 📱 v1.0 Beta 018
+# 🌸 Sakura Hanami Open WebUI 📱 v1.0 Beta 019
 
 <div align="center">
   <img src="assets/sakura-oi-web-icon.png" alt="Logo de Sakura OI Web: flor con contorno arcoíris y las letras OI" width="160">
@@ -73,7 +73,7 @@ Las capturas muestran la animación de inicio mientras conecta, la pantalla de e
 
 ## 📦 Versiones documentadas
 
-- App: Sakura Hanami Open WebUI **1.0 Beta 018** (versionCode 87). Historial completo en [CHANGELOG.md](CHANGELOG.md).
+- App: Sakura Hanami Open WebUI **1.0 Beta 019** (versionCode 88). Historial completo en [CHANGELOG.md](CHANGELOG.md).
 - Notificaciones verificadas en el teléfono Android 16 de referencia con Open WebUI 0.12.3. Pantallas, icono y barras en tema claro y oscuro de 0.2.1 a 0.2.3 verificados en el emulador de Android Studio (API 37).
 - Open WebUI: **0.12.3**, versión verificada en la instalación local.
 - Nombre visible del modelo en Open WebUI: **Sakura**. Los registros identifican **llama.cpp 0.7.0-dev**, compilado para x64 con CUDA desde el commit `ea0c4c2c8`, que carga `SoAIHQ/Qwen3.5-9B-GGUF:Q4_K_M` (Qwen 3.5 de 9B, cuantización Q4_K_M). llama.cpp es el servidor de inferencia; el modelo no pertenece a la familia Llama. El alias Sakura se configura en Open WebUI.
@@ -82,7 +82,13 @@ Las capturas muestran la animación de inicio mientras conecta, la pantalla de e
 - Herramientas fijadas en el proyecto: Android Gradle Plugin 9.4.1, Gradle 9.6.0, Kotlin 2.2.10 y JDK 17 para ejecutar Gradle. El código Java usa compatibilidad de lenguaje 11.
 - Ideas en desarrollo y pendientes, incluida la activación por voz “Oye, Sakura”, en [docs/IDEAS.md](docs/IDEAS.md).
 
-## 🆕 Novedades de la versión 1.0 Beta 018
+## 🆕 Novedades de la versión 1.0 Beta 019
+
+**Descarga el APK firmado en [Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/latest).** Si ya tienes la app, Sakura te avisa sola y se actualiza encima.
+
+- **Descargas con nombre:** lo que crea Sakura se guarda como `Imagen 0042 - Sakura en el balcón - 2026-12-20.png` (también Video y Canción), con un consecutivo que comparten el teléfono y la PC.
+
+## Novedades de la versión 1.0 Beta 018
 
 **Descarga el APK firmado en [Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/latest).** Si ya tienes la app, Sakura te avisa sola y se actualiza encima.
 
@@ -405,7 +411,8 @@ Resumen de todos los cambios de la app. El detalle de cada versión está en [CH
 
 | Versión | versionCode | Cambios |
 |---|---:|---|
-| **1.0 Beta 018** | 87 | «Oye, Sakura» descansa con la pantalla apagada, ahorro de energía o poca batería; widget 4×3 y 4×4 compactos con botones para lanzadores de filas bajas; Agenda cada 30 min. |
+| **1.0 Beta 019** | 88 | Las imágenes, videos y canciones de Sakura se guardan como «Tipo NNNN - Título - Fecha». |
+| 1.0 Beta 018 | 87 | «Oye, Sakura» descansa con la pantalla apagada, ahorro de energía o poca batería; widget 4×3 y 4×4 compactos con botones para lanzadores de filas bajas; Agenda cada 30 min. |
 | 1.0 Beta 017 | 86 | Agenda sin conexión: tarjeta «Tu día» e historial en el Mes, «Nuevo» con Evento o Tarea (eventos sin red), selectores de fecha y hora de Hanami, «Editar» con Cancelar y Guardar, menú de cada etiqueta y semana desde el día elegido. |
 | 1.0 Beta 016 | 85 | Agenda con y sin conexión (web con red, guardada en el teléfono sin ella), recordatorios locales, widgets W1 a W10 con Pendientes, menos batería en segundo plano, fotos de los modelos desde Open WebUI y canal privado para compilaciones «c». |
 | 1.0 Beta 009 | 78 | Las compilaciones de prueba («c») avisan de la versión publicada con su mismo número. |
