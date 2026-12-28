@@ -51,6 +51,8 @@
     <string name="connection_not_set">sin configurar</string>
     <string name="connection_addresses">En casa: %1$s\nFuera de casa: %2$s</string>
     <string name="connection_edit_button">Configurar direcciones del servidor</string>
+    <string name="connection_open_agenda">Abrir mi agenda</string>
+    <string name="connection_app_settings">Ajustes de la app</string>
     <string name="connection_configure">Configurar conexión</string>
     <string name="connection_using_lan">Usando la dirección de casa, que es más rápida.</string>
     <string name="connection_using_remote">Usando la dirección de fuera de casa. En tu Wi-Fi se cambia sola a la de casa.</string>

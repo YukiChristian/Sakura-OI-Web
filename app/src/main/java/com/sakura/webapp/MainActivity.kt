@@ -847,7 +847,7 @@ class MainActivity : ComponentActivity() {
         val cameBack = value && !online
         online = value
         offlineBanner.visibility = if (value) View.GONE else View.VISIBLE
-        if (!value) return
+        if (!value) { recheckPage(RECHECK_MS); return }
         if (cameBack && connectionView.visibility == View.VISIBLE) retryConnection()
         if (cameBack) scheduleAddressCheck(1_500)
     }
@@ -995,13 +995,16 @@ class MainActivity : ComponentActivity() {
             setPadding(0, dp(8), 0, 0)
         }
         content.addView(retryLabel)
-        // Agenda: it lives on the phone too, so it opens without the PC (the native one, never the web)
-        content.addView(TextView(this).apply {
-            text = "Abrir mi agenda"
+        // Agenda: it lives on the phone too, so it opens without the PC (the native one, never the web).
+        // (28-dic-2026, Christian: «aparte de agenda debería de dejar acceder a la configuración de la app») The app's
+        // own settings are native too: a second pill under the Agenda's opens them without the PC.
+        fun pill(label: String, topMargin: Int, onTap: () -> Unit) = content.addView(TextView(this).apply {
+            text = label
             textSize = 16f
             setTextColor(retryColor)
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             gravity = Gravity.CENTER
+            minWidth = dp(200)
             setPadding(dp(22), 0, dp(22), 0)
             background = GradientDrawable().apply {
                 cornerRadius = dp(24).toFloat()
@@ -1009,11 +1012,17 @@ class MainActivity : ComponentActivity() {
             }
             isClickable = true
             isFocusable = true
-            setOnClickListener { startActivity(AgendaActivity.intent(this@MainActivity, nativa = true)) }
+            setOnClickListener { onTap() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply {
-            topMargin = dp(22)
+            this.topMargin = topMargin
             gravity = Gravity.CENTER_HORIZONTAL
         })
+        pill(getString(R.string.connection_open_agenda), dp(22)) {
+            startActivity(AgendaActivity.intent(this@MainActivity, nativa = true))
+        }
+        pill(getString(R.string.connection_app_settings), dp(10)) {
+            startActivity(Intent(this@MainActivity, SettingsActivity::class.java))
+        }
         content.addView(TextView(this).apply {
             text = getString(R.string.connection_configure)
             textSize = 15f
@@ -1074,6 +1083,19 @@ class MainActivity : ComponentActivity() {
     private fun armLoadWatch() {
         val id = ++loadWatch
         contentRoot.postDelayed({ checkLoad(id, 1) }, LOAD_WATCH_MS)
+    }
+
+    /**
+     * (28-dic-2026, Christian: «cuando no hay conexión a veces solo se queda en blanco») The watchdog above only ran
+     * while a page loaded. A page that had loaded and then went blank (the PC or the network dropped and Open WebUI
+     * emptied its screen, or the app came back to a page with nothing drawn) stayed white with no Reintentar. Back on
+     * screen and when the network drops, the same check runs on the page already loaded.
+     */
+    private fun recheckPage(delayMs: Long) {
+        if (!::webView.isInitialized || !::connectionView.isInitialized) return
+        if (!pageReady || mainFrameLoadFailed || !trustedPageLoaded || connectionView.visibility == View.VISIBLE) return
+        val id = ++loadWatch
+        contentRoot.postDelayed({ checkLoad(id, 1) }, delayMs)
     }
 
     private fun checkLoad(id: Int, round: Int) {
@@ -1565,6 +1587,8 @@ class MainActivity : ComponentActivity() {
         else if (::contentRoot.isInitialized) ViewCompat.requestApplyInsets(contentRoot)
         if (::contentRoot.isInitialized) contentRoot.removeCallbacks(pauseWebViewTask)
         if (::webView.isInitialized) webView.onResume()
+        // Back on screen: a page left blank while away gets the connection screen instead of staying white.
+        recheckPage(RECHECK_MS)
         // The server addresses were changed in settings: open the same page on the new ones.
         if (::webView.isInitialized && ServerAddress.version(this) != addressVersion) {
             addressVersion = ServerAddress.version(this)
@@ -1627,6 +1651,8 @@ class MainActivity : ComponentActivity() {
         private const val EDGE_SAMPLE_DELAY_MS = 180L
         /** How long the page may take to answer the watchdog's check before it counts as hung. */
         private const val JS_REPLY_MS = 5_000L
+        /** How long after coming back (or losing the network) the page already loaded is checked again. */
+        private const val RECHECK_MS = 2_500L
 
         /**
          * True once Open WebUI has drawn something a person can use: not its loading screen, and some real

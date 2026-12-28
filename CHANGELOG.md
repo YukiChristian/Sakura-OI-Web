@@ -2,7 +2,17 @@
 
 Cambios de Sakura Hanami Open WebUI (antes Sakura OI Web y SakuraWebApp) por versión. La versión de cada APK está en `app/build.gradle.kts` (`versionName` y `versionCode`).
 
+## 1.0 Beta 020 (versionCode 89) — 28 de diciembre de 2026
+
+### Corregido
+- **Sin conexión la app ya no se queda en blanco.** Si la página ya estaba abierta y luego se caía la red o tu PC, o volvías a la app y no había nada dibujado, se quedaba en blanco sin ofrecer Reintentar. Ahora la app lo revisa al volver a la pantalla y al perder la red, y si tu PC no responde muestra la pantalla de conexión.
+
+### Agregado
+- **«Ajustes de la app» sin conexión:** la pantalla «No hay conexión con Sakura» tiene, debajo de «Abrir mi agenda», un botón para entrar a los ajustes de la app sin tu PC.
+
 ## 1.0 Beta 019 (versionCode 88) — 20 de diciembre de 2026
+
+Publicado en [GitHub Releases](https://github.com/YukiChristian/Sakura-OI-Web/releases/tag/v1.0-Beta-019).
 
 ### Cambiado
 - **Las imágenes, videos y canciones de Sakura se guardan con nombre propio:** tipo, número consecutivo, título y fecha, por ejemplo `Imagen 0042 - Sakura en el balcón - 2026-12-20.png`. El número sigue la misma cuenta en el teléfono y en la PC. Lo demás que descargas conserva el nombre de siempre (fecha y cuatro letras).

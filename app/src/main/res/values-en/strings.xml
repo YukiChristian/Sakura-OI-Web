@@ -50,6 +50,8 @@
     <string name="connection_not_set">not set</string>
     <string name="connection_addresses">At home: %1$s\nAway: %2$s</string>
     <string name="connection_edit_button">Set server addresses</string>
+    <string name="connection_open_agenda">Open my agenda</string>
+    <string name="connection_app_settings">App settings</string>
     <string name="connection_configure">Set up connection</string>
     <string name="connection_using_lan">Using the home address, which is faster.</string>
     <string name="connection_using_remote">Using the away address. On your Wi-Fi it switches to the home one by itself.</string>
